@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -107,7 +107,7 @@ const BLOCK_PARTICLE_COLOR: Record<number, string> = {
   [B.GLASS]: "#cfeef4", [B.SNOW]: "#eef5fc", [B.BRICK]: "#96503f", [B.COAL]: "#3a3a40",
   [B.IRON]: "#c9987a", [B.GOLDORE]: "#e8c93f", [B.GEM]: "#d65fd6", [B.GOLD]: "#f4c53d",
   [B.FLOWER_R]: "#e04343", [B.FLOWER_Y]: "#ffd83d", [B.LAMP]: "#ffe98a", [B.CRYSTAL]: "#b06fe0",
-  [B.DIAMOND]: "#5fd6d6", [B.CHEST]: "#9a6b33",
+  [B.DIAMOND]: "#5fd6d6", [B.CHEST]: "#9a6b33", [B.LADDER]: "#6b4f2a",
 };
 
 const DAY_LEN_DEFAULT = 20;
@@ -136,6 +136,8 @@ export class Engine {
   private pitch = -0.15;
   private onGround = false;
   private inWater = false;
+  private onLadder = false;
+  private climbHeld = false;
   private fallDist = 0;
   private jumpBuf = 0;
   private coyote = 0;
@@ -410,7 +412,7 @@ export class Engine {
   }
 
   selectSlot(i: number): void {
-    this.slot = Math.max(0, Math.min(8, i));
+    this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
   }
 
   addLook(dx: number, dy: number): void {
@@ -451,6 +453,11 @@ export class Engine {
     // buffered: a tap slightly before landing still jumps, so little
     // fingers never have to hit the exact frame.
     this.jumpBuf = 0.22;
+  }
+
+  /** Touch's jump button has no keyboard-style "held" state on its own — this gives it one, so climbing a ladder works the same way tapping-and-holding Space does. */
+  setClimb(active: boolean): void {
+    this.climbHeld = active;
   }
 
   setMove(x: number, y: number): void {
@@ -734,7 +741,9 @@ export class Engine {
     }
     if (e.code.startsWith("Digit")) {
       const n = parseInt(e.code.slice(5), 10);
+      // keys 1-9 -> slots 0-8, and 0 reaches the 10th slot (Ladder)
       if (n >= 1 && n <= 9) this.selectSlot(n - 1);
+      else if (n === 0) this.selectSlot(9);
     }
     if (e.code === "KeyE") this.cb.onEKey();
     if (e.code === "KeyP" || e.code === "Escape") {
@@ -1424,7 +1433,10 @@ export class Engine {
       const wx = mx * cosY - mz * sinY;
       const wz = -mz * cosY - mx * sinY;
       const feetBlock = this.world.getBlockGen(Math.floor(this.pos.x), Math.floor(this.pos.y + 0.4), Math.floor(this.pos.z));
+      const chestBlock = this.world.getBlockGen(Math.floor(this.pos.x), Math.floor(this.pos.y + 1.3), Math.floor(this.pos.z));
       this.inWater = feetBlock === B.WATER;
+      // checked at two heights so climbing stays continuous along a tall ladder
+      this.onLadder = CLIMBABLE.has(feetBlock) || CLIMBABLE.has(chestBlock);
       const speed = this.inWater ? 2.6 : 4.4;
       this.vel.x = wx * speed;
       this.vel.z = wz * speed;
@@ -1432,7 +1444,7 @@ export class Engine {
       // jump buffer + coyote time
       this.coyote = this.onGround ? 0.12 : Math.max(0, this.coyote - dt);
       this.jumpBuf = Math.max(0, this.jumpBuf - dt);
-      if (this.jumpBuf > 0 && !this.inWater && (this.onGround || this.coyote > 0)) {
+      if (this.jumpBuf > 0 && !this.inWater && !this.onLadder && (this.onGround || this.coyote > 0)) {
         this.vel.y = 8.4;
         this.onGround = false;
         this.coyote = 0;
@@ -1441,7 +1453,13 @@ export class Engine {
         sfx.hop();
       }
 
-      if (this.inWater) {
+      if (this.onLadder) {
+        // grab on: gravity stops entirely, hold jump to climb, let go to hang in
+        // place — a five-year-old should never have to time a ladder grab.
+        this.vel.y = this.keys.Space || this.climbHeld ? 3.4 : 0;
+        this.fallDist = 0;
+        this.jumpBuf = 0;
+      } else if (this.inWater) {
         this.vel.y = Math.max(this.vel.y - 8 * dt, -3);
         if (this.keys.Space) this.vel.y = 4;
       } else {

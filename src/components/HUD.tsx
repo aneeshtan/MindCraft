@@ -124,7 +124,8 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
                 {hud.inv[id] ?? 0}
               </span>
               {!touch && (
-                <span className="absolute -top-0.5 left-0.5 text-[9px] font-black text-white/80 pixel-shadow">{i + 1}</span>
+                // keys 1-9 map to slots 0-8; the 10th slot is reached with 0
+                <span className="absolute -top-0.5 left-0.5 text-[9px] font-black text-white/80 pixel-shadow">{i < 9 ? i + 1 : 0}</span>
               )}
             </button>
           ))}

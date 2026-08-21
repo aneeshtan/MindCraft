@@ -124,8 +124,15 @@ export default function TouchControls({ engine }: Props) {
           className="w-20 h-20 rounded-full mc-btn mc-btn-blue p-0!"
           onPointerDown={(e) => {
             e.preventDefault();
+            (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
             engine?.jump();
+            // held state is separate from the hop above — it's what lets
+            // climbing a ladder work by holding this button down, the same
+            // way holding Space does on a keyboard
+            engine?.setClimb(true);
           }}
+          onPointerUp={() => engine?.setClimb(false)}
+          onPointerCancel={() => engine?.setClimb(false)}
           aria-label="Jump"
         >
           <IconArrowUp size={34} />

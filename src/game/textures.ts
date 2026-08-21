@@ -211,6 +211,19 @@ const painters: Record<number, Painter> = {
   },
   [TILE.FLOWER_R]: flowerTile("#e04343", "#c22f2f", "#ffd83d"),
   [TILE.FLOWER_Y]: flowerTile("#ffd83d", "#f4c020", "#e07b1f"),
+  [TILE.LADDER]: (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (let y = 0; y < 16; y++) {
+      px(2, y, "#6b4f2a");
+      px(3, y, "#7a5c32");
+      px(12, y, "#7a5c32");
+      px(13, y, "#6b4f2a");
+    }
+    for (const ry of [1, 5, 9, 13]) {
+      for (let x = 3; x <= 12; x++) px(x, ry, "#8f7240");
+      for (let x = 3; x <= 12; x++) px(x, ry + 1, "#6b4f2a");
+    }
+  },
 };
 
 const tileCanvases: Record<number, HTMLCanvasElement> = {};

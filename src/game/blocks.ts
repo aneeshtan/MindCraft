@@ -25,6 +25,7 @@ export const B = {
   LAMP: 22,
   CRYSTAL: 23,
   DIAMOND: 24,
+  LADDER: 25,
 } as const;
 
 export type BlockId = number;
@@ -59,6 +60,7 @@ export const TILE = {
   FLOWER_Y: 26,
   CRYSTAL: 27,
   DIAMOND: 28,
+  LADDER: 29,
 } as const;
 
 export const BLOCK_NAME: Record<number, string> = {
@@ -86,6 +88,7 @@ export const BLOCK_NAME: Record<number, string> = {
   [B.LAMP]: "Star Lamp",
   [B.CRYSTAL]: "Crystal Block",
   [B.DIAMOND]: "Diamond Block",
+  [B.LADDER]: "Ladder",
 };
 
 export const SOLID: Record<number, boolean> = {
@@ -113,9 +116,12 @@ export const SOLID: Record<number, boolean> = {
 };
 
 // Non-solid decorative blocks rendered as crossing quads.
-export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y]);
-export const TRANSPARENT = new Set<number>([B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y]);
+export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
+export const TRANSPARENT = new Set<number>([B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
 export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST]);
+// Non-solid but still climbable — the player's own physics checks this set
+// directly rather than SOLID, since a ladder must never block movement.
+export const CLIMBABLE = new Set<number>([B.LADDER]);
 
 const T = TILE;
 
@@ -133,6 +139,8 @@ export function tileFor(id: number, face: number): number {
       return T.FLOWER_R;
     case B.FLOWER_Y:
       return T.FLOWER_Y;
+    case B.LADDER:
+      return T.LADDER;
     default:
       return id; // ids 1..24 map 1:1 onto tiles for the simple cases below
   }
@@ -158,15 +166,18 @@ const SIMPLE: Record<number, number> = {
   [B.LAMP]: T.LAMP,
   [B.CRYSTAL]: T.CRYSTAL,
   [B.DIAMOND]: T.DIAMOND,
+  [B.LADDER]: T.LADDER,
 };
 
 export function simpleTile(id: number): number | undefined {
   return SIMPLE[id];
 }
 
-// Hotbar: 9 slots. Award blocks upgrade the last slots.
+// Hotbar: 10 slots. Award blocks upgrade slots 7-8; Ladder always sits in
+// slot 9 (appended, not swapped in) so existing saved slot indices 0-8 never
+// shift meaning for a returning player.
 export function hotbarFor(unlocks: string[]): number[] {
-  const bar: number[] = [B.GRASS, B.DIRT, B.STONE, B.SAND, B.LOG, B.PLANK, B.LEAVES, B.GLASS, B.BRICK];
+  const bar: number[] = [B.GRASS, B.DIRT, B.STONE, B.SAND, B.LOG, B.PLANK, B.LEAVES, B.GLASS, B.BRICK, B.LADDER];
   if (unlocks.includes("lamp")) bar[7] = B.LAMP;
   if (unlocks.includes("gold")) bar[8] = B.GOLD;
   if (unlocks.includes("crystal")) bar[8] = B.CRYSTAL;
@@ -186,4 +197,5 @@ export const RECIPES: Recipe[] = [
   { name: "Glass", icon: B.GLASS, needs: [[B.SAND, 4]], gives: [B.GLASS, 4] },
   { name: "Bricks", icon: B.BRICK, needs: [[B.STONE, 4]], gives: [B.BRICK, 4] },
   { name: "Star Lamp", icon: B.LAMP, needs: [[B.GEM, 1], [B.GLASS, 4]], gives: [B.LAMP, 2] },
+  { name: "Ladder", icon: B.LADDER, needs: [[B.PLANK, 2]], gives: [B.LADDER, 3] },
 ];

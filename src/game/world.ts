@@ -377,7 +377,7 @@ export class World {
     const hides = (id: number, self: number): boolean => {
       if (id === B.AIR) return false;
       if (self === B.WATER) return id === B.WATER;
-      if (id === B.WATER || id === B.GLASS || id === B.FLOWER_R || id === B.FLOWER_Y) return false;
+      if (id === B.WATER || id === B.GLASS || id === B.FLOWER_R || id === B.FLOWER_Y || id === B.LADDER) return false;
       return true;
     };
 
@@ -390,7 +390,7 @@ export class World {
           const wz = cz * CS + lz;
           const tint = 0.94 + 0.06 * rand01(wx * 3.3 + y * 7.7 + wz * 11.1);
 
-          if (id === B.FLOWER_R || id === B.FLOWER_Y) {
+          if (id === B.FLOWER_R || id === B.FLOWER_Y || id === B.LADDER) {
             pushCross(buffers.cutout, wx, y, wz, tileOfFace(id, 0), tint);
             continue;
           }
