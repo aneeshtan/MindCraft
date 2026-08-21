@@ -36,17 +36,26 @@ the on-device cache, so a typical update is a ~275 KB download rather than the w
 Nothing is lost: the world, words and awards live in local storage, untouched by updates.
 
 ### One note about speech recognition on Safari
-Apple's Safari doesn't ship the browser Speech Recognition API yet. Wordcraft detects
-this automatically and switches every "say it" step to a built-in fallback that still
-works great with a 5-year-old:
+Safari on iPad **does** support the browser Speech Recognition API, so the microphone
+"say it out loud" path works on the Home Screen app. It needs a network connection —
+Safari sends audio to Apple for recognition — and it asks for microphone permission
+the first time a child taps the mic button.
+
+Where recognition is unavailable — a browser without the API, a denied microphone, or
+no network — Wordcraft detects it and switches that step to a built-in fallback that
+still works great with a 5-year-old:
 
 - **Tap the letters** of the word in order (big, colorful buttons) — reinforces spelling too, or
 - **"Grown-up: tap if said"** — you listen and tap one button to award the star.
 
-Listening and pronunciation still work perfectly everywhere, because those use the
-built-in speech synthesizer (no network needed).
+The same fallback appears after a few honest attempts at any word, so a child is never
+stuck on one they cannot say.
 
-If you want the microphone "say it out loud" path on iPad, use Path 2.
+Listening and pronunciation always work everywhere, because those use the built-in
+speech synthesizer (no network needed).
+
+For recognition that works fully **offline**, see the native app in
+[PUBLISH-IOS.md](PUBLISH-IOS.md) — it uses on-device speech recognition instead.
 
 ---
 

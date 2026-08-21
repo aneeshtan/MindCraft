@@ -16,6 +16,7 @@ import {
   Toasts, PortraitOverlay, LimitOverlay, type ToastData,
 } from "./components/Screens";
 import { IconX, IconInstall } from "./components/icons";
+import { isNative } from "./native/platform";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -509,7 +510,7 @@ export default function App() {
           wordsDone={wordsDone}
           wordsTotal={wordsTotal}
           muted={muted}
-          canInstall={!!installEvt}
+          canInstall={!!installEvt && !isNative()}
           onPlay={handlePlay}
           onNewWorld={handleNewWorld}
           onWords={() => actions.current.openLearn()}

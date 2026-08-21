@@ -6,6 +6,8 @@ import {
 import { speak, stopSpeak, sfx } from "../game/audio";
 import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconChest } from "./icons";
 import { Confetti } from "./Screens";
+import { isNative } from "../native/platform";
+import { listenNative, nativeSpeechAvailable } from "../native/speech";
 
 // ---------- speech recognition helpers ----------
 type AnyRec = {
@@ -28,8 +30,17 @@ export interface ListenHandle {
 }
 
 export function speechSupported(): boolean {
+  // On iOS the native build uses SFSpeechRecognizer, which is always present —
+  // WKWebView never exposes webkitSpeechRecognition, so the web check would
+  // wrongly retire the microphone for every native user.
+  if (isNative()) return true;
   const w = window as unknown as Record<string, unknown>;
   return !!(w.SpeechRecognition || w.webkitSpeechRecognition);
+}
+
+/** Warm the native availability cache so the first card does not stall. */
+export function primeSpeech(): void {
+  if (isNative()) void nativeSpeechAvailable();
 }
 
 /**
@@ -44,7 +55,11 @@ export function listenForSpeech(opts: {
   onPartial?: (text: string) => void;
   onDone: (heard: string, reason: ListenReason) => void;
   maxMs?: number;
+  /** word on screen — the native backend biases recognition toward it */
+  target?: string;
 }): ListenHandle {
+  // native build: hand off to SFSpeechRecognizer, same contract
+  if (isNative()) return listenNative(opts);
   const w = window as unknown as Record<string, new () => AnyRec>;
   const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
   if (!SR) {
@@ -237,6 +252,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
     sfx.pop();
     handleRef.current?.stop();
     handleRef.current = listenForSpeech({
+      target: word,
       onPartial: setPartial,
       onDone: (heardText, reason) => {
         handleRef.current = null;
@@ -434,6 +450,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
     sfx.pop();
     handleRef.current?.stop();
     handleRef.current = listenForSpeech({
+      target: sentence.s,
       maxMs: 10000,
       onDone: (heardText, reason) => {
         handleRef.current = null;
