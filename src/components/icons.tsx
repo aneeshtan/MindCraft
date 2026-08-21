@@ -211,6 +211,13 @@ export const IconArrowUp = ({ size = 18, ...rest }: IconProps) => (
   </Svg>
 );
 
+export const IconFriends = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <path d="M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11zM2.5 20v-1.6C2.5 15.9 5.4 14 9 14s6.5 1.9 6.5 4.4V20" />
+    <path d="M16.5 10.5a2.6 2.6 0 1 0 0-5.2M18 14.2c2.1.5 3.5 1.9 3.5 3.7V20" />
+  </Svg>
+);
+
 export const ACH_ICON: Record<string, (p: { size?: number; className?: string }) => ReactNode> = {
   star: (p) => <IconStar {...p} />,
   book: (p) => <IconBook {...p} />,

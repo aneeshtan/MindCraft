@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Engine, type HudData, type DeathStats } from "./game/engine";
+import { Engine, type HudData, type DeathStats, type FriendInfo } from "./game/engine";
 import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx } from "./game/audio";
@@ -11,6 +11,9 @@ import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
 import OnboardHints from "./components/OnboardHints";
+import { MultiplayerScreen, FriendsBar } from "./components/Multiplayer";
+import { NetClient, defaultServerUrl, loadServerUrl, saveServerUrl, normalizeServerUrl, type NetStatus, type RoomCard } from "./net/client";
+import { loadIdentity, rerollIdentity, type Identity } from "./net/names";
 import {
   TitleScreen, PauseScreen, DeathScreen, HelpScreen, AwardsScreen, MyWordsScreen, CraftPanel, ParentDashboard,
   Toasts, PortraitOverlay, LimitOverlay, type ToastData,
@@ -56,6 +59,26 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+
+  // ---------- multiplayer ----------
+  const netRef = useRef<NetClient | null>(null);
+  if (!netRef.current) netRef.current = new NetClient();
+  const [identity, setIdentity] = useState<Identity>(() => loadIdentity());
+  const [showNet, setShowNet] = useState(false);
+  const [netStatus, setNetStatus] = useState<NetStatus>("offline");
+  const [netDetail, setNetDetail] = useState("");
+  const [rooms, setRooms] = useState<RoomCard[]>([]);
+  const [roomCode, setRoomCode] = useState<string | null>(null);
+  const [roomFriends, setRoomFriends] = useState<FriendInfo[]>([]);
+  const [serverUrl, setServerUrl] = useState(() => loadServerUrl() || defaultServerUrl());
+  // true only while opening *our own* saved world, which is the one case where
+  // the incoming room is already the world on screen
+  const hostingRef = useRef(false);
+  // the room currently on screen is this device's own world, so it can simply
+  // be re-opened if the server ever forgets it
+  const ownWorldRef = useRef(false);
+  const roomRef = useRef<string | null>(null);
+  roomRef.current = roomCode;
   const [hintsDone, setHintsDone] = useState(() => {
     try {
       return localStorage.getItem("wc_hint_done") === "1";
@@ -116,9 +139,12 @@ export default function App() {
       if (newly.length) grant(newly, s1);
       else setStats(s1);
       refreshToday();
-      if (ok && sparkle && engineRef.current) {
+      if (ok && engineRef.current) {
         const p = engineRef.current.worldPos();
-        engineRef.current.sparkleAt(p.x, p.y + 1.6, p.z);
+        if (sparkle) engineRef.current.sparkleAt(p.x, p.y + 1.6, p.z);
+        // friends in the world get the fireworks too — saying words is the loud,
+        // shared part of the game, not a private worksheet
+        netRef.current?.sendCheer(word, p.x, p.y, p.z);
       }
     },
     [grant, refreshToday]
@@ -198,6 +224,9 @@ export default function App() {
       onChest: (k, x, y, z) => actions.current.chest(k, x, y, z),
       onLimitReached: () => setLimitHit(true),
       onSunset: () => addToast("The sun is setting", "Silly zombies wake up soon — build a cozy house!", "warn"),
+      onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
+      onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
+      onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
       onVillager: () => {
         const t = ctx.current.today;
         const done = t.words.filter((d) => d.done).length;
@@ -239,9 +268,183 @@ export default function App() {
     };
   }, [addToast, refreshToday]);
 
+  // ---------- multiplayer wiring ----------
+  useEffect(() => {
+    const net = netRef.current;
+    if (!net) return;
+    net.handlers = {
+      onStatus: (st, detail) => {
+        setNetStatus(st);
+        setNetDetail(detail ?? "");
+      },
+      onRooms: (r) => setRooms(r),
+      onRejoinFailed: (why) => {
+        const eng = engineRef.current;
+        const net = netRef.current;
+        if (ownWorldRef.current && eng && net) {
+          // Our own world is still on this device — put it back up, new code.
+          hostingRef.current = true;
+          setRoomCode(null);
+          const w = eng.netExportWorld();
+          net.hostWorld({ seed: w.seed, day: w.day, dayFrac: w.dayFrac, edits: w.edits, opened: w.opened });
+          addToast("Your world is back", "The server restarted, so here is a fresh code.", "info");
+          return;
+        }
+        leaveRoomInternal();
+        setNetDetail(why);
+        setShowNet(true);
+        addToast("That world closed", "Pick another world to play in.", "warn");
+      },
+      onRejected: (why) => {
+        hostingRef.current = false;
+        setNetDetail(why);
+        setShowNet(true);
+        sfx.wordFail();
+      },
+      onJoined: (info) => {
+        const eng = engineRef.current;
+        if (!eng) return;
+        const ownWorld = hostingRef.current;
+        hostingRef.current = false;
+        if (roomRef.current !== info.code) ownWorldRef.current = ownWorld;
+        if (roomRef.current === info.code && ctx.current.screen === "game") {
+          // reconnected into the room we were already in
+          eng.netResync(info.edits, info.opened, info.day, info.dayFrac);
+        } else if (!ownWorld) {
+          eng.netClearPeers();
+          eng.netLoadWorld(info.seed, info.edits, info.opened, info.day, info.dayFrac, true);
+        }
+        info.players.forEach((pl) => eng.netAddPeer(pl));
+        setRoomCode(info.code);
+        setRoomFriends(eng.friendList());
+        setShowNet(false);
+        if (ctx.current.screen !== "game") {
+          setDead(null);
+          setPaused(false);
+          setScreen("game");
+          eng.beginPlay();
+          refreshToday();
+          setHasSave(eng.hasSave());
+        }
+        addToast(
+          ownWorld ? `Your world is open — ${info.code}` : `You joined ${info.hostName || "a friend"}'s world`,
+          ownWorld ? "Tell your friend the code and they can hop in!" : "Look for the name tags — that's them!",
+          "award"
+        );
+        sfx.fanfare();
+      },
+      onPeerAdd: (pl) => {
+        engineRef.current?.netAddPeer(pl);
+        addToast(`${pl.name} joined!`, "Wave hello and build something together.", "award");
+        sfx.fanfare();
+      },
+      onPeerGone: (id, name) => {
+        engineRef.current?.netRemovePeer(id);
+        setRoomFriends((f) => f.filter((x) => x.id !== id));
+        addToast(`${name} left`, "They can come back any time.", "info");
+      },
+      onPoses: (rows) => engineRef.current?.netApplyPoses(rows),
+      onBlock: (x, y, z, id) => engineRef.current?.netApplyBlock(x, y, z, id),
+      onChest: (x, y, z, name) => {
+        engineRef.current?.netApplyChest(x, y, z);
+        addToast(`${name} opened a word chest!`, "Treasure for the whole world!", "award");
+      },
+      onCheer: (word, x, y, z, name) => {
+        engineRef.current?.netCheerAt(x, y, z);
+        addToast(`${name} said “${word}”!`, "Fireworks for them!", "award");
+      },
+      onTime: (day, dayFrac) => engineRef.current?.setTime(day, dayFrac),
+      onHostChange: (_id, name) => addToast("World keeper", `${name} looks after this world now.`, "info"),
+    };
+    net.setIdentity(identity.name, identity.color);
+    return () => {
+      net.handlers = {};
+    };
+  }, [addToast, refreshToday, identity]);
+
+  // hang up for good when the app goes away
+  useEffect(() => () => netRef.current?.disconnect(), []);
+
+  // friend compass: cheap poll, so 10Hz position updates never re-render React
+  useEffect(() => {
+    if (!roomCode || screen !== "game") return;
+    const id = window.setInterval(() => setRoomFriends(engineRef.current?.friendList() ?? []), 400);
+    return () => window.clearInterval(id);
+  }, [roomCode, screen]);
+
+  // the host owns the clock so nobody's night falls at a different time
+  useEffect(() => {
+    if (!roomCode) return;
+    const id = window.setInterval(() => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      const t = eng.timeInfo();
+      netRef.current?.sendTime(t.day, t.dayFrac);
+    }, 12000);
+    return () => window.clearInterval(id);
+  }, [roomCode]);
+
+  const openMultiplayer = () => {
+    initAudio();
+    sfx.click();
+    setShowNet(true);
+    const net = netRef.current;
+    if (!net) return;
+    if (net.status === "online") net.refreshRooms();
+    else {
+      const url = serverUrl || defaultServerUrl();
+      if (url) net.connect(url);
+    }
+  };
+
+  const handleNetConnect = (url: string) => {
+    const clean = url.trim();
+    saveServerUrl(clean);
+    setServerUrl(normalizeServerUrl(clean));
+    setNetDetail("");
+    netRef.current?.connect(clean);
+  };
+
+  const leaveRoomInternal = () => {
+    ownWorldRef.current = false;
+    netRef.current?.leaveRoom();
+    engineRef.current?.netLeaveWorld();
+    setRoomCode(null);
+    setRoomFriends([]);
+  };
+
+  const handleHostWorld = () => {
+    const eng = engineRef.current;
+    const net = netRef.current;
+    if (!eng || !net) return;
+    // sharing our own world means being in it first
+    if (roomRef.current) leaveRoomInternal();
+    hostingRef.current = true;
+    const w = eng.netExportWorld();
+    net.hostWorld({ seed: w.seed, day: w.day, dayFrac: w.dayFrac, edits: w.edits, opened: w.opened });
+  };
+
+  const handleJoinRoom = (code: string) => {
+    setNetDetail("");
+    netRef.current?.joinRoom(code);
+  };
+
+  const handleLeaveRoom = () => {
+    sfx.click();
+    leaveRoomInternal();
+    netRef.current?.refreshRooms();
+    addToast("Back in your own world", "Everything you built here is still here.", "info");
+  };
+
+  const handleWarp = (id: number) => {
+    if (!engineRef.current?.warpToFriend(id)) {
+      addToast("No room to land", "Ask your friend to step somewhere open!", "info");
+    }
+  };
+
   // pause engine while overlays are open
   const overlayOpen =
-    paused || showLearn || showAwards || showHelp || showCraft || showParents || showMyWords || showInstall || limitHit || !!dead || !!discovery || !!chest;
+    paused || showLearn || showAwards || showHelp || showCraft || showParents || showMyWords || showInstall || showNet || limitHit || !!dead || !!discovery || !!chest;
   useEffect(() => {
     engineRef.current?.setPaused(screen === "game" && overlayOpen);
   }, [screen, overlayOpen]);
@@ -285,6 +488,7 @@ export default function App() {
 
   const handleQuit = () => {
     sfx.click();
+    if (roomRef.current) leaveRoomInternal();
     setPaused(false);
     setDead(null);
     setScreen("title");
@@ -384,6 +588,7 @@ export default function App() {
             onPause={() => actions.current.openPause()}
           />
           {touch && !overlayOpen && <TouchControls engine={engineRef.current} />}
+          {roomCode && !overlayOpen && <FriendsBar friends={roomFriends} code={roomCode} onWarp={handleWarp} />}
 
           {/* villager friend speech bubble */}
           {villagerMsg && !overlayOpen && (
@@ -512,6 +717,7 @@ export default function App() {
           canInstall={!!installEvt}
           onPlay={handlePlay}
           onNewWorld={handleNewWorld}
+          onMultiplayer={openMultiplayer}
           onWords={() => actions.current.openLearn()}
           onAwards={() => {
             sfx.click();
@@ -534,6 +740,9 @@ export default function App() {
 
       {inGame && paused && !showLearn && !showAwards && !showHelp && !showCraft && !showParents && !showMyWords && !dead && (
         <PauseScreen
+          roomCode={roomCode}
+          friends={roomFriends.length}
+          onLeaveRoom={handleLeaveRoom}
           onResume={handleResume}
           onWords={() => actions.current.openLearn()}
           onAwards={() => {
@@ -624,6 +833,27 @@ export default function App() {
           }}
           onChange={handleSettings}
           onReset={handleReset}
+        />
+      )}
+
+      {showNet && (
+        <MultiplayerScreen
+          identity={identity}
+          status={netStatus}
+          detail={netDetail}
+          rooms={rooms}
+          serverUrl={serverUrl}
+          currentCode={roomCode}
+          onReroll={() => setIdentity((cur) => rerollIdentity(cur))}
+          onConnect={handleNetConnect}
+          onRefresh={() => netRef.current?.refreshRooms()}
+          onHost={handleHostWorld}
+          onJoin={handleJoinRoom}
+          onClose={() => {
+            sfx.click();
+            setShowNet(false);
+            if (screen === "game" && !touch) engineRef.current?.requestLock();
+          }}
         />
       )}
 

@@ -517,6 +517,40 @@ export class World {
     return JSON.stringify({ mods, opened: Array.from(this.opened) });
   }
 
+  /**
+   * Every block a player changed, in world coordinates — the payload a friend
+   * needs to see the same houses and tunnels as the host.
+   */
+  exportEdits(): [number, number, number, number][] {
+    const out: [number, number, number, number][] = [];
+    this.mods.forEach((m, key) => {
+      const [cxs, czs] = key.split(",");
+      const cx = Number(cxs);
+      const cz = Number(czs);
+      m.forEach((id, i) => {
+        const lx = i % CS;
+        const lz = ((i - lx) / CS) % CS;
+        const y = Math.floor(i / (CS * CS));
+        out.push([cx * CS + lx, y, cz * CS + lz, id]);
+      });
+    });
+    return out;
+  }
+
+  /** The other half of exportEdits: stamp a whole world's changes on at once. */
+  applyEdits(edits: [number, number, number, number][]): void {
+    for (const [x, y, z, id] of edits) {
+      if (y < 0 || y >= H) continue;
+      const cx = Math.floor(x / CS);
+      const cz = Math.floor(z / CS);
+      const key = keyOf(cx, cz);
+      if (!this.mods.has(key)) this.mods.set(key, new Map());
+      this.mods.get(key)!.set(idxOf(x - cx * CS, y, z - cz * CS), id);
+    }
+    // Chunks pick the changes up the next time they are generated.
+    this.data.clear();
+  }
+
   loadMods(json: string): void {
     try {
       const o = JSON.parse(json);

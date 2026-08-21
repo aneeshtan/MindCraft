@@ -8,8 +8,8 @@ import { getBlockIcon } from "../game/textures";
 import { speak, sfx } from "../game/audio";
 import { SayWordCard } from "./LearnPanel";
 import {
-  ACH_ICON, IconBook, IconCheck, IconChest, IconClock, IconGear, IconHammer, IconHeart, IconInstall, IconLeaf,
-  IconMic, IconPlay, IconRotate, IconShield, IconSound, IconSpeaker, IconStar, IconTrophy, IconX,
+  ACH_ICON, IconBook, IconCheck, IconChest, IconClock, IconFriends, IconGear, IconHammer, IconHeart, IconInstall,
+  IconLeaf, IconMic, IconPlay, IconRotate, IconShield, IconSound, IconSpeaker, IconStar, IconTrophy, IconX,
 } from "./icons";
 
 export interface ToastData {
@@ -91,6 +91,7 @@ interface TitleProps {
   canInstall: boolean;
   onPlay: () => void;
   onNewWorld: () => void;
+  onMultiplayer: () => void;
   onWords: () => void;
   onAwards: () => void;
   onHelp: () => void;
@@ -222,6 +223,9 @@ export function TitleScreen(p: TitleProps) {
           >
             {confirmNew ? "Tap again to start a NEW world" : "New World"}
           </button>
+          <button className="mc-btn menu-lift py-3 text-base" style={{ borderColor: "#6ee7ff" }} onClick={p.onMultiplayer}>
+            <IconFriends size={19} /> Play with a Friend
+          </button>
           <div className="flex gap-2">
             <button className="mc-btn mc-btn-blue menu-lift flex-1 py-2.5 text-sm" onClick={p.onWords}>
               <IconBook size={17} /> My Words
@@ -278,6 +282,9 @@ export function TitleScreen(p: TitleProps) {
 
 // ---------------- PAUSE ----------------
 interface PauseProps {
+  roomCode: string | null;
+  friends: number;
+  onLeaveRoom: () => void;
   onResume: () => void;
   onWords: () => void;
   onAwards: () => void;
@@ -293,7 +300,25 @@ export function PauseScreen(p: PauseProps) {
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 50, background: "rgba(6,8,16,0.72)" }}>
       <div className="mc-panel p-6 w-full max-w-sm anim-pop">
         <h2 className="font-display text-3xl text-[#ffd83d] pixel-shadow">Game Paused</h2>
-        <p className="text-[11px] font-bold text-white/50 mt-1">Your world saves automatically.</p>
+        <p className="text-[11px] font-bold text-white/50 mt-1">
+          {p.roomCode ? "Friends keep playing while you are here." : "Your world saves automatically."}
+        </p>
+        {p.roomCode && (
+          <div className="mc-panel mt-3 px-3 py-2.5 flex items-center gap-2" style={{ background: "rgba(12,14,22,0.9)", borderColor: "#6ee7ff" }}>
+            <IconFriends size={18} className="text-[#6ee7ff]" />
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-[13px] text-white pixel-shadow">
+                World <span className="text-[#ffd83d]">{p.roomCode}</span>
+              </p>
+              <p className="text-[11px] font-bold text-white/50">
+                {p.friends === 0 ? "Read the code out loud to invite someone" : `${p.friends} friend${p.friends === 1 ? "" : "s"} with you`}
+              </p>
+            </div>
+            <button className="mc-btn px-2.5 py-2 text-[11px] shrink-0" onClick={p.onLeaveRoom}>
+              Leave
+            </button>
+          </div>
+        )}
         <div className="mt-4 flex flex-col gap-2">
           <button className="mc-btn mc-btn-green py-3 text-lg" onClick={p.onResume}>
             <IconPlay size={20} /> Keep Playing
@@ -407,10 +432,20 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
             hurt you at all. Sleep-safe tip: build a little house!
           </p>
         </Section>
+        <Section title="Playing with a Friend">
+          <p>
+            Tap <b className="text-[#6ee7ff]">Play with a Friend</b> on the title screen. Whoever goes first taps{" "}
+            <b className="text-[#7dff8a]">Open My World</b> and reads out the four letters; everyone else taps that
+            world in the list. You will see each other's names floating above your heads — tap a name on the left edge
+            to walk straight to them. Say a word and your friends get the fireworks too!
+          </p>
+        </Section>
         <Section title="For Grown-ups">
           <p className="text-white/60">
             The microphone is only used when your child taps the big mic button to practice a word. Speech is processed
-            on the device; nothing is recorded, stored, or sent anywhere. All progress stays on this iPad.
+            on the device; nothing is recorded, stored, or sent anywhere. Words, stars and awards stay on this iPad,
+            even when playing together — a shared world shares blocks and a made-up name, nothing else. There is no
+            chat and nothing to type but a four-letter world code.
           </p>
         </Section>
       </div>

@@ -1,8 +1,13 @@
 # Publishing Wordcraft on your kid's iPad
 
-Wordcraft is a complete, self-contained app. There is **no server, no account, no data
+Wordcraft is a complete, self-contained app. There is **no account and no data
 collection** — the world, learning progress, awards and settings all live in the iPad's
-local storage. You have two ways to get it onto the iPad.
+local storage, and single-player needs no server at all. You have two ways to get it
+onto the iPad.
+
+> Want to play in the same world as your kid? That is **`MULTIPLAYER.md`** — a small
+> server you run on your laptop (or deploy) that the game connects to on demand.
+> Everything below still applies exactly as written; multiplayer is opt-in.
 
 ---
 

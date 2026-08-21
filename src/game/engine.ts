@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { World, SEA, H } from "./world";
 import { B, SOLID, UNBREAKABLE, hotbarFor, BLOCK_NAME } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
+import { createAvatar, type Avatar } from "./avatar";
 import {
   makeMobTextures, makeSquareSkyTexture, makeCloudTexture, makeParticleTexture, makeGlowTexture, type MobTextures,
 } from "./textures";
@@ -17,6 +18,9 @@ export interface HudData {
   night: number;
   raining: boolean;
   inv: Record<number, number>;
+  x: number;
+  z: number;
+  yaw: number;
 }
 
 export interface DeathStats {
@@ -40,6 +44,36 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  // multiplayer: fired for things this player did that friends need to see
+  onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
+  onLocalChest?: (x: number, y: number, z: number) => void;
+  onPose?: (x: number, y: number, z: number, yaw: number, moving: boolean, dt: number) => void;
+}
+
+/** A friend, as this client draws them: a body plus where it is heading. */
+interface Remote {
+  id: number;
+  name: string;
+  color: string;
+  avatar: Avatar;
+  pos: THREE.Vector3;
+  target: THREE.Vector3;
+  yaw: number;
+  targetYaw: number;
+  moving: boolean;
+  walkT: number;
+  swing: number;
+}
+
+/** What a friend looks like to the HUD: which way to walk, and how far. */
+export interface FriendInfo {
+  id: number;
+  name: string;
+  color: string;
+  dist: number;
+  /** radians, 0 = straight ahead, positive = to the right */
+  bearing: number;
+  y: number;
 }
 
 interface Mob {
@@ -155,6 +189,12 @@ export class Engine {
   private anchorScanT = 0;
   private anchorCd = new Map<string, number>();
   private todayAnchors = new Set<string>();
+
+  // multiplayer
+  private remotes = new Map<number, Remote>();
+  private netGuest = false;
+  private homeSeed = 0;
+  private applyingRemote = false;
 
   // weather
   private raining = false;
@@ -434,6 +474,7 @@ export class Engine {
       return;
     }
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
+    this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
     this.inv[id] = (this.inv[id] ?? 0) + 1;
     this.blocksMined++;
     sfx.breakBlock();
@@ -513,6 +554,7 @@ export class Engine {
       return;
     }
     this.world.setBlock(tx, ty, tz, id);
+    this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
@@ -521,6 +563,7 @@ export class Engine {
   openChestNow(key: string, x: number, y: number, z: number): void {
     this.world.opened.add(key);
     this.world.setBlock(x, y, z, B.AIR);
+    if (!this.applyingRemote) this.cb.onLocalChest?.(x, y, z);
     this.chestsOpenedSession++;
     sfx.chestOpen();
     this.burst(x + 0.5, y + 0.8, z + 0.5, "#ffd83d", 26, 4.5);
@@ -564,6 +607,9 @@ export class Engine {
   }
 
   saveGame(): void {
+    // A guest is building in somebody else's world; their own world must still
+    // be waiting for them, untouched, when they go home.
+    if (this.netGuest) return;
     if (!this.playing && !this.hasSave()) return;
     try {
       localStorage.setItem(
@@ -608,7 +654,8 @@ export class Engine {
     }
   }
 
-  newWorld(seed: number): void {
+  /** Drop every chunk mesh and creature so a different world can be built in place. */
+  private clearWorldScene(): void {
     this.sceneChunks.forEach((m) => {
       this.scene.remove(m.opaque);
       if (m.cutout) this.scene.remove(m.cutout);
@@ -620,6 +667,10 @@ export class Engine {
     this.mobs = [];
     this.pet = null;
     this.world.disposeAll();
+  }
+
+  newWorld(seed: number): void {
+    this.clearWorldScene();
     this.seed = seed;
     this.world = new World(seed);
     this.dayFrac = 0.03;
@@ -1451,6 +1502,8 @@ export class Engine {
         this.saveGame();
       }
 
+      this.cb.onPose?.(this.pos.x, this.pos.y, this.pos.z, this.yaw, len > 0.1 && this.onGround, dt);
+
       // camera
       this.camera.position.set(this.pos.x, this.pos.y + 1.62 + Math.sin(this.bobT) * 0.05, this.pos.z);
       this.camera.rotation.y = this.yaw;
@@ -1465,6 +1518,8 @@ export class Engine {
       this.camera.lookAt(this.pos.x, this.pos.y + 2, this.pos.z);
       this.updateMobs(dt, dayT);
     }
+
+    if (this.remotes.size) this.updateRemotes(dt);
 
     // ---- sky & light ----
     const theta = this.dayFrac * Math.PI * 2;
@@ -1539,10 +1594,245 @@ export class Engine {
         night: nightT,
         raining: this.raining,
         inv: { ...this.inv },
+        x: this.pos.x,
+        z: this.pos.z,
+        yaw: this.yaw,
       });
     }
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  // ---------------- multiplayer ----------------
+
+  /** The clock, so the host can keep everyone on the same day. */
+  timeInfo(): { day: number; dayFrac: number } {
+    return { day: this.day, dayFrac: this.dayFrac };
+  }
+
+  /** Guests follow the host's clock rather than running one of their own. */
+  setTime(day: number, dayFrac: number): void {
+    if (Number.isFinite(day)) this.day = day;
+    if (Number.isFinite(dayFrac)) this.dayFrac = dayFrac;
+  }
+
+  isNetGuest(): boolean {
+    return this.netGuest;
+  }
+
+  /** Everything a friend needs to rebuild this exact world on their device. */
+  netExportWorld(): { seed: number; day: number; dayFrac: number; edits: [number, number, number, number][]; opened: string[] } {
+    return {
+      seed: this.seed,
+      day: this.day,
+      dayFrac: this.dayFrac,
+      edits: this.world.exportEdits(),
+      opened: Array.from(this.world.opened),
+    };
+  }
+
+  /**
+   * Become a player in someone else's world: same seed, same block changes.
+   * `guest` marks worlds that must never overwrite this device's own save.
+   */
+  netLoadWorld(
+    seed: number,
+    edits: [number, number, number, number][],
+    opened: string[],
+    day: number,
+    dayFrac: number,
+    guest: boolean
+  ): void {
+    if (guest && !this.netGuest) {
+      this.saveGame(); // park the local world first
+      this.homeSeed = this.seed;
+    }
+    this.clearWorldScene();
+    this.netGuest = guest;
+    this.seed = seed;
+    this.world = new World(seed);
+    this.world.applyEdits(edits);
+    this.world.opened = new Set(opened);
+    this.day = day;
+    this.dayFrac = dayFrac;
+    this.hearts = 10;
+    this.dead = false;
+    this.resetPlayer();
+    this.giveStarterInv();
+  }
+
+  /**
+   * Came back after a dropped connection: fold in whatever changed while we
+   * were away, without yanking the player out of where they are standing.
+   */
+  netResync(edits: [number, number, number, number][], opened: string[], day: number, dayFrac: number): void {
+    this.applyingRemote = true;
+    for (const [x, y, z, id] of edits) {
+      if (this.world.getBlockGen(x, y, z) !== id) this.world.setBlock(x, y, z, id);
+    }
+    this.applyingRemote = false;
+    this.world.opened = new Set(opened);
+    this.setTime(day, dayFrac);
+  }
+
+  /** Back to this device's own single-player world. */
+  netLeaveWorld(): void {
+    this.netClearPeers();
+    if (!this.netGuest) return;
+    this.netGuest = false;
+    this.clearWorldScene();
+    if (!this.loadSave()) {
+      // Never played alone yet: go home to our own land, not the friend's.
+      this.seed = this.homeSeed || this.seed;
+      this.world = new World(this.seed);
+      this.resetPlayer();
+    }
+  }
+
+  netAddPeer(p: { id: number; name: string; color: string; x: number; y: number; z: number; yaw: number }): void {
+    if (this.remotes.has(p.id)) this.netRemovePeer(p.id);
+    const avatar = createAvatar(p.name, p.color);
+    const pos = new THREE.Vector3(p.x, p.y, p.z);
+    avatar.group.position.copy(pos);
+    this.scene.add(avatar.group);
+    this.remotes.set(p.id, {
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      avatar,
+      pos,
+      target: pos.clone(),
+      yaw: p.yaw,
+      targetYaw: p.yaw,
+      moving: false,
+      walkT: 0,
+      swing: 0,
+    });
+  }
+
+  netRemovePeer(id: number): void {
+    const r = this.remotes.get(id);
+    if (!r) return;
+    this.scene.remove(r.avatar.group);
+    r.avatar.dispose();
+    this.remotes.delete(id);
+  }
+
+  netClearPeers(): void {
+    for (const id of Array.from(this.remotes.keys())) this.netRemovePeer(id);
+  }
+
+  /** One batched snapshot from the server: [id, x, y, z, yaw, moving]. */
+  netApplyPoses(rows: [number, number, number, number, number, number][]): void {
+    for (const [id, x, y, z, yaw, mv] of rows) {
+      const r = this.remotes.get(id);
+      if (!r) continue;
+      r.target.set(x, y, z);
+      r.targetYaw = yaw;
+      r.moving = mv === 1;
+      // A big jump (respawn, or a "go to friend" warp) should not be a long slide.
+      if (r.pos.distanceToSquared(r.target) > 900) r.pos.copy(r.target);
+    }
+  }
+
+  /** A block a friend broke or placed. Applied without echoing back to them. */
+  netApplyBlock(x: number, y: number, z: number, id: number): void {
+    this.applyingRemote = true;
+    this.world.setBlock(x, y, z, id);
+    this.applyingRemote = false;
+    this.burst(x + 0.5, y + 0.5, z + 0.5, id === B.AIR ? "#cfd8e6" : "#ffe98a", 6, 2);
+  }
+
+  netApplyChest(x: number, y: number, z: number): void {
+    this.applyingRemote = true;
+    this.openChestNow(`${x},${y},${z}`, x, y, z);
+    this.applyingRemote = false;
+  }
+
+  /** Fireworks over a friend who just said their word right. */
+  netCheerAt(x: number, y: number, z: number): void {
+    this.burst(x, y + 2, z, "#ffe98a", 20, 3.6);
+    this.burst(x, y + 2.4, z, "#ffffff", 10, 2.6);
+    this.rockets.push({
+      pos: new THREE.Vector3(x, y + 1, z),
+      vel: new THREE.Vector3((Math.random() - 0.5) * 2, 13, (Math.random() - 0.5) * 2),
+      fuse: 0.85,
+    });
+    sfx.sparkle();
+  }
+
+  /** Friends sorted nearest-first, with the direction to turn to face them. */
+  friendList(): FriendInfo[] {
+    const out: FriendInfo[] = [];
+    // forward is (-sin yaw, -cos yaw); bearing is the turn needed to look at them
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    for (const r of this.remotes.values()) {
+      const dx = r.pos.x - this.pos.x;
+      const dz = r.pos.z - this.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const bearing = Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz);
+      out.push({ id: r.id, name: r.name, color: r.color, dist, bearing, y: r.pos.y });
+    }
+    return out.sort((a, b) => a.dist - b.dist);
+  }
+
+  /** Land next to a friend, on solid ground, facing them. */
+  warpToFriend(id: number): boolean {
+    const r = this.remotes.get(id);
+    if (!r || this.dead) return false;
+    const from = this.pos.clone();
+    for (const [ox, oz] of [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [1.5, 1.5], [-1.5, -1.5], [0, 0]]) {
+      const x = r.pos.x + ox;
+      const z = r.pos.z + oz;
+      const sy = this.world.surfaceY(x, z);
+      const y = Math.max(sy + 1.05, r.pos.y);
+      if (this.playerFits(x, y, z)) {
+        this.pos.set(x, y, z);
+        this.vel.set(0, 0, 0);
+        this.fallDist = 0;
+        this.yaw = Math.atan2(-(r.pos.x - x), -(r.pos.z - z));
+        this.burst(from.x, from.y + 1, from.z, "#b8e8ff", 16, 3.2);
+        this.burst(x, y + 1, z, "#b8e8ff", 16, 3.2);
+        sfx.sparkle();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updateRemotes(dt: number): void {
+    const a = Math.min(1, dt * 12);
+    for (const r of this.remotes.values()) {
+      r.pos.lerp(r.target, a);
+      let dy = r.targetYaw - r.yaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      r.yaw += dy * a;
+
+      const g = r.avatar.group;
+      g.position.copy(r.pos);
+      // The face sits on the +Z side of the head, so add half a turn.
+      r.avatar.parts.body.rotation.y = r.yaw + Math.PI;
+
+      r.walkT += dt * 9;
+      const want = r.moving ? Math.sin(r.walkT) * 0.72 : 0;
+      r.swing += (want - r.swing) * Math.min(1, dt * 10);
+      r.avatar.parts.legL.rotation.x = r.swing;
+      r.avatar.parts.legR.rotation.x = -r.swing;
+      r.avatar.parts.armL.rotation.x = -r.swing * 0.8;
+      r.avatar.parts.armR.rotation.x = r.swing * 0.8;
+
+      // Name tags shrink with distance in perspective; nudge them back up so a
+      // friend across the valley is still readable.
+      const d = this.camera.position.distanceTo(r.pos);
+      const k = 1 + Math.min(2.2, d / 26);
+      const tag = r.avatar.parts.tag;
+      const base = tag.userData.baseScale as [number, number] | undefined;
+      const bs = base ?? ([tag.scale.x, tag.scale.y] as [number, number]);
+      if (!base) tag.userData.baseScale = bs;
+      tag.scale.set(bs[0] * k, bs[1] * k, 1);
+    }
   }
 }
 

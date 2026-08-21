@@ -55,6 +55,8 @@ export interface NetHandlers {
   onRooms: (rooms: RoomCard[]) => void;
   onJoined: (info: JoinedInfo) => void;
   onRejected: (why: string) => void;
+  /** An automatic rejoin found no such world — usually the server restarted. */
+  onRejoinFailed: (why: string) => void;
   onPeerAdd: (p: PeerInit) => void;
   onPeerGone: (id: number, name: string) => void;
   onPoses: (rows: PoseRow[]) => void;
@@ -148,6 +150,7 @@ export class NetClient {
   private retryTimer = 0;
   private wanted = false;   // player asked to be online (vs. we closed on purpose)
   private rejoin: string | null = null;
+  private rejoinPending = false;
   private poseTimer = 0;
   private lastPose = { x: 0, y: 0, z: 0, yaw: 0, mv: 0 };
 
@@ -185,8 +188,12 @@ export class NetClient {
       this.retry = 0;
       this.setStatus("online");
       if (this.name) this.send({ t: "hello", name: this.name, color: this.color });
-      if (this.rejoin) this.send({ t: "join", code: this.rejoin });
-      else this.send({ t: "rooms" });
+      if (this.rejoin) {
+        this.rejoinPending = true;
+        this.send({ t: "join", code: this.rejoin });
+      } else {
+        this.send({ t: "rooms" });
+      }
     };
 
     ws.onmessage = (ev) => this.handle(ev.data);
@@ -253,10 +260,13 @@ export class NetClient {
   }
 
   hostWorld(payload: HostPayload): void {
+    this.rejoinPending = false;
+    this.rejoin = null;
     this.send({ t: "host", ...payload });
   }
 
   joinRoom(code: string): void {
+    this.rejoinPending = false;
     this.rejoin = code.toUpperCase();
     this.send({ t: "join", code: code.toUpperCase() });
   }
@@ -316,6 +326,7 @@ export class NetClient {
         h.onRooms?.((m.rooms as RoomCard[]) ?? []);
         break;
       case "joined": {
+        this.rejoinPending = false;
         const info = m as unknown as JoinedInfo;
         this.code = info.code;
         this.isHost = !!info.host;
@@ -323,10 +334,17 @@ export class NetClient {
         h.onJoined?.(info);
         break;
       }
-      case "nope":
+      case "nope": {
+        const why = String(m.why ?? "That did not work.");
+        const wasRejoin = this.rejoinPending;
+        this.rejoinPending = false;
         this.rejoin = null;
-        h.onRejected?.(String(m.why ?? "That did not work."));
+        this.code = null;
+        this.isHost = false;
+        if (wasRejoin) h.onRejoinFailed?.(why);
+        else h.onRejected?.(why);
         break;
+      }
       case "left":
         this.code = null;
         this.isHost = false;
