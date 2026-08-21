@@ -461,7 +461,15 @@ export class Engine {
   breakBlock(): void {
     if (this.dead || this.paused) return;
     const hit = this.raycast(6);
-    if (!hit) return;
+    if (!hit) {
+      // A tap that hits nothing — sky, open water, too far away — used to be
+      // totally silent, which reads as "the game is broken" rather than "aim
+      // closer". A kid staring across a river at the far bank hits this every
+      // single time.
+      this.cb.onToast("Nothing there!", "Get closer to a block, then try again.", "info");
+      sfx.click();
+      return;
+    }
     const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
     if (id === B.AIR || id === B.WATER) return;
     if (UNBREAKABLE.has(id)) {
@@ -531,7 +539,11 @@ export class Engine {
   placeBlock(): void {
     if (this.dead || this.paused) return;
     const hit = this.raycast(6);
-    if (!hit || !hit.n) return;
+    if (!hit || !hit.n) {
+      this.cb.onToast("Nothing to build on!", "Aim at a block, then try again.", "info");
+      sfx.click();
+      return;
+    }
     // ray started inside a solid block — there is no face to build against
     if (hit.n[0] === 0 && hit.n[1] === 0 && hit.n[2] === 0) return;
     const tx = hit.x + hit.n[0];
