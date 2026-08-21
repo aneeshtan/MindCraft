@@ -3,16 +3,11 @@ import type { Engine } from "../game/engine";
 import {
   getTodaySet, recordWord, recordSentence, type DailyWord, type SentenceDef, type TodaySet, type Achievement, loadStats,
 } from "../game/words";
-import { speak, sfx } from "../game/audio";
+import { speak, stopSpeak, sfx } from "../game/audio";
 import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconChest } from "./icons";
 import { Confetti } from "./Screens";
 
 // ---------- speech recognition helpers ----------
-interface Recognizer {
-  start: () => void;
-  stop: () => void;
-}
-
 type AnyRec = {
   lang: string;
   interimResults: boolean;
@@ -20,49 +15,131 @@ type AnyRec = {
   maxAlternatives: number;
   onresult: ((e: unknown) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: unknown) => void) | null;
   start: () => void;
   stop: () => void;
+  abort?: () => void;
 };
+
+export type ListenReason = "spoke" | "silent" | "denied" | "unsupported";
+
+export interface ListenHandle {
+  stop: () => void;
+}
 
 export function speechSupported(): boolean {
   const w = window as unknown as Record<string, unknown>;
   return !!(w.SpeechRecognition || w.webkitSpeechRecognition);
 }
 
-export function createRecognizer(onResult: (text: string) => void, onEnd: () => void): Recognizer | null {
+/**
+ * One bounded listening attempt.
+ *
+ * iOS Safari ignores `continuous` and ends the session whenever it likes, so
+ * scoring whatever is in the buffer when `onend` fires marked silence as a
+ * wrong answer and re-prompted forever. An attempt that heard nothing now
+ * reports "silent" and lets the caller decide.
+ */
+export function listenForSpeech(opts: {
+  onPartial?: (text: string) => void;
+  onDone: (heard: string, reason: ListenReason) => void;
+  maxMs?: number;
+}): ListenHandle {
   const w = window as unknown as Record<string, new () => AnyRec>;
   const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
-  if (!SR) return null;
+  if (!SR) {
+    opts.onDone("", "unsupported");
+    return { stop: () => undefined };
+  }
   let rec: AnyRec;
   try {
     rec = new SR();
   } catch {
-    return null;
+    opts.onDone("", "unsupported");
+    return { stop: () => undefined };
   }
+
+  let finished = false;
+  let heard = "";
+  let denied = false;
+  let timer: number | null = null;
+  let grace: number | null = null;
+
+  const clearTimers = () => {
+    if (timer !== null) window.clearTimeout(timer);
+    if (grace !== null) window.clearTimeout(grace);
+    timer = null;
+    grace = null;
+  };
+
+  const finish = (reason?: ListenReason) => {
+    if (finished) return;
+    finished = true;
+    clearTimers();
+    try {
+      rec.stop();
+    } catch {
+      /* noop */
+    }
+    const text = heard.trim();
+    opts.onDone(text, reason ?? (denied ? "denied" : text ? "spoke" : "silent"));
+  };
+
   rec.lang = "en-US";
   rec.interimResults = true;
-  rec.continuous = true;
+  // single-shot is far more reliable than continuous mode on iOS
+  rec.continuous = false;
   rec.maxAlternatives = 3;
+
   rec.onresult = (e: unknown) => {
-    const ev = e as { results: ArrayLike<ArrayLike<{ transcript: string }>> };
-    let txt = "";
-    for (let i = 0; i < ev.results.length; i++) txt += " " + ev.results[i][0].transcript;
-    onResult(txt);
-  };
-  rec.onend = () => onEnd();
-  rec.onerror = () => onEnd();
-  return {
-    start: () => {
-      try {
-        rec.start();
-      } catch {
-        /* already started */
+    const ev = e as {
+      resultIndex?: number;
+      results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean; length: number }>;
+    };
+    let interim = "";
+    for (let i = ev.resultIndex ?? 0; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (r.isFinal) {
+        // keep every alternative — a five-year-old's "flower" may only land in alt 2
+        for (let a = 0; a < r.length; a++) heard += " " + r[a].transcript;
+      } else {
+        interim += " " + r[0].transcript;
       }
-    },
+    }
+    if (interim.trim()) opts.onPartial?.(interim.trim());
+    if (heard.trim() && grace === null) grace = window.setTimeout(() => finish("spoke"), 250);
+  };
+
+  rec.onerror = (e: unknown) => {
+    const err = (e as { error?: string })?.error ?? "";
+    if (err === "not-allowed" || err === "service-not-allowed") {
+      denied = true;
+      finish("denied");
+      return;
+    }
+    // no-speech / network / aborted are not wrong answers
+    if (err === "aborted") return;
+    finish();
+  };
+
+  rec.onend = () => finish();
+
+  timer = window.setTimeout(() => finish(), opts.maxMs ?? 7000);
+
+  try {
+    rec.start();
+  } catch {
+    // already running (iOS throws on a rapid restart) — onend will settle it
+  }
+
+  return {
     stop: () => {
+      if (finished) return;
+      finished = true;
+      clearTimers();
       try {
-        rec.stop();
+        if (rec.abort) rec.abort();
+        else rec.stop();
       } catch {
         /* noop */
       }
@@ -113,12 +190,15 @@ interface SayCardProps {
 }
 
 export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult, onClose, title }: SayCardProps) {
-  const [status, setStatus] = useState<"listen" | "say" | "listening" | "success" | "retry">("listen");
+  const [status, setStatus] = useState<"listen" | "say" | "listening" | "success" | "retry" | "quiet">("listen");
   const [taps, setTaps] = useState<boolean[]>([]);
-  const recRef = useRef<Recognizer | null>(null);
-  const heardRef = useRef("");
-  const evalTimer = useRef<number | null>(null);
-  const sr = useMemo(() => speechSupported(), []);
+  const [partial, setPartial] = useState("");
+  const [tries, setTries] = useState(0);
+  const [micBlocked, setMicBlocked] = useState(false);
+  const handleRef = useRef<ListenHandle | null>(null);
+  const sr = useMemo(() => speechSupported(), []) && !micBlocked;
+  // after a few honest attempts, always offer a way through
+  const showLetters = !sr || tries >= 3;
   const letters = useMemo(() => word.replace(/[^a-z]/gi, "").toUpperCase().split(""), [word]);
   const [scrambled] = useState(() =>
     letters.map((ch, i) => ({ ch, i })).sort(() => Math.random() - 0.5)
@@ -127,7 +207,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   const listen = () => {
     sfx.pop();
     speak(word, {
-      onend: () => setStatus((s) => (s === "listen" || s === "retry" ? "say" : s)),
+      onend: () => setStatus((s) => (s === "listen" || s === "retry" || s === "quiet" ? "say" : s)),
     });
   };
 
@@ -142,44 +222,45 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
 
   useEffect(
     () => () => {
-      recRef.current?.stop();
-      if (evalTimer.current) window.clearTimeout(evalTimer.current);
+      handleRef.current?.stop();
+      handleRef.current = null;
+      stopSpeak();
     },
     []
   );
 
-  const evaluate = () => {
-    recRef.current?.stop();
-    recRef.current = null;
-    const ok = speechMatches(heardRef.current, word, tolerance);
-    if (ok) {
-      setStatus("success");
-      sfx.ding();
-      window.setTimeout(() => onResult(true), 900);
-    } else {
-      setStatus("retry");
-      sfx.wordFail();
-      window.setTimeout(listen, 600);
-    }
-  };
-
   const startListening = () => {
-    heardRef.current = "";
+    // the mic and the speaker fight each other on iOS
+    stopSpeak();
+    setPartial("");
     setStatus("listening");
     sfx.pop();
-    const rec = createRecognizer(
-      (text) => {
-        heardRef.current += " " + text;
-        if (evalTimer.current) window.clearTimeout(evalTimer.current);
-        evalTimer.current = window.setTimeout(evaluate, 1000);
+    handleRef.current?.stop();
+    handleRef.current = listenForSpeech({
+      onPartial: setPartial,
+      onDone: (heardText, reason) => {
+        handleRef.current = null;
+        if (reason === "denied" || reason === "unsupported") {
+          setMicBlocked(true);
+          setStatus("say");
+          return;
+        }
+        if (reason === "silent") {
+          // nothing was heard — never score that as a wrong answer
+          setStatus("quiet");
+          return;
+        }
+        if (speechMatches(heardText, word, tolerance)) {
+          setStatus("success");
+          sfx.ding();
+          window.setTimeout(() => onResult(true), 900);
+        } else {
+          setTries((n) => n + 1);
+          setStatus("retry");
+          sfx.wordFail();
+        }
       },
-      () => {
-        if (evalTimer.current) window.clearTimeout(evalTimer.current);
-        evalTimer.current = window.setTimeout(evaluate, 400);
-      }
-    );
-    recRef.current = rec;
-    rec?.start();
+    });
   };
 
   const tapLetter = (idx: number) => {
@@ -233,14 +314,21 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
           </button>
           <p className="mt-3 font-extrabold text-white/85">
             {status === "retry" ? (
-              <span className="text-[#ffb37a]">Almost! Listen once more…</span>
+              <span className="text-[#ffb37a]">So close! Tap the mic and try again.</span>
+            ) : status === "quiet" ? (
+              <span className="text-[#ffb37a]">I didn’t hear that — tap the mic and say it loud!</span>
             ) : status === "listening" ? (
               <span className="text-[#7dff8a]">Listening… say “{word}”</span>
+            ) : micBlocked ? (
+              <span className="text-[#ffb37a]">The microphone is off — tap the letters instead!</span>
             ) : (
               <>Your turn! Say <span className="text-[#ffd83d]">“{word}”</span></>
             )}
           </p>
-          {sr ? (
+          {status === "listening" && partial && (
+            <p className="mt-1 text-[11px] font-bold text-white/50 italic truncate">“{partial}”</p>
+          )}
+          {sr && (
             <button
               className={`mc-btn mc-btn-green rounded-full w-20 h-20 mt-3 p-0! ${status === "listening" ? "anim-mic" : ""}`}
               onClick={status === "listening" ? undefined : startListening}
@@ -248,9 +336,10 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
             >
               <IconMic size={34} />
             </button>
-          ) : (
+          )}
+          {showLetters && (
             <div className="mt-3">
-              <p className="text-xs font-bold text-white/60 mb-2">Tap the letters in order:</p>
+              <p className="text-xs font-bold text-white/60 mb-2">Or tap the letters in order:</p>
               <div className="flex justify-center gap-1.5 flex-wrap">
                 {scrambled.map((l, i) => {
                   const orderUsed = l.i < taps.length;
@@ -272,7 +361,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
               </button>
             </div>
           )}
-          {sr && status === "say" && (
+          {sr && !showLetters && status === "say" && (
             <p className="mt-2 text-[11px] font-bold text-white/45">No microphone? Ask a grown-up to help.</p>
           )}
         </>
@@ -285,18 +374,18 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
 export function SentenceCard({ sentence, tolerance, onResult }: { sentence: SentenceDef; tolerance: number; onResult: (ok: boolean) => void }) {
   const words = sentence.s.split(" ");
   const [highlight, setHighlight] = useState(-1);
-  const [status, setStatus] = useState<"idle" | "reading" | "say" | "listening" | "success">("idle");
-  const recRef = useRef<Recognizer | null>(null);
-  const heardRef = useRef("");
-  const evalTimer = useRef<number | null>(null);
+  const [status, setStatus] = useState<"idle" | "reading" | "say" | "listening" | "success" | "retry" | "quiet">("idle");
+  const [tries, setTries] = useState(0);
+  const handleRef = useRef<ListenHandle | null>(null);
   const ivRef = useRef<number | null>(null);
   const sr = speechSupported();
 
   useEffect(
     () => () => {
-      recRef.current?.stop();
+      handleRef.current?.stop();
+      handleRef.current = null;
       if (ivRef.current) window.clearInterval(ivRef.current);
-      if (evalTimer.current) window.clearTimeout(evalTimer.current);
+      stopSpeak();
     },
     []
   );
@@ -323,39 +412,42 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
     });
   };
 
-  const evaluate = () => {
-    recRef.current?.stop();
-    recRef.current = null;
-    const h = norm(heardRef.current);
+  const evaluate = (heardText: string) => {
+    const h = norm(heardText);
     const hit = words.filter((w) => h.some((hw) => lev(hw, norm(w)[0] ?? "") <= 1)).length;
-    const ok = hit >= Math.max(1, Math.ceil(words.length * 0.6)) || speechMatches(heardRef.current, sentence.s, tolerance);
+    const ok = hit >= Math.max(1, Math.ceil(words.length * 0.6)) || speechMatches(heardText, sentence.s, tolerance);
     if (ok) {
       setStatus("success");
       sfx.fanfare();
       window.setTimeout(() => onResult(true), 1000);
     } else {
+      // no auto-replay loop: say so once and wait for a deliberate tap
+      setTries((n) => n + 1);
+      setStatus("retry");
       sfx.wordFail();
-      read();
     }
   };
 
   const listen = () => {
-    heardRef.current = "";
+    stopSpeak();
     setStatus("listening");
     sfx.pop();
-    const rec = createRecognizer(
-      (text) => {
-        heardRef.current += " " + text;
-        if (evalTimer.current) window.clearTimeout(evalTimer.current);
-        evalTimer.current = window.setTimeout(evaluate, 1100);
+    handleRef.current?.stop();
+    handleRef.current = listenForSpeech({
+      maxMs: 10000,
+      onDone: (heardText, reason) => {
+        handleRef.current = null;
+        if (reason === "denied" || reason === "unsupported") {
+          setStatus("say");
+          return;
+        }
+        if (reason === "silent") {
+          setStatus("quiet");
+          return;
+        }
+        evaluate(heardText);
       },
-      () => {
-        if (evalTimer.current) window.clearTimeout(evalTimer.current);
-        evalTimer.current = window.setTimeout(evaluate, 400);
-      }
-    );
-    recRef.current = rec;
-    rec?.start();
+    });
   };
 
   return (
@@ -382,24 +474,31 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
       {status === "success" ? (
         <p className="mt-3 font-display text-xl text-[#7dff8a] pixel-shadow anim-pop">Amazing speaking!</p>
       ) : (
-        <div className="mt-3 flex items-center justify-center gap-2">
-          <button className="mc-btn mc-btn-blue px-3 py-2 text-sm" onClick={read}>
-            <IconSpeaker size={16} /> {status === "reading" ? "Reading…" : "Hear it"}
-          </button>
-          {status !== "reading" &&
-            (sr ? (
+        <>
+          {(status === "retry" || status === "quiet") && (
+            <p className="mt-2 text-[12px] font-extrabold text-[#ffb37a]">
+              {status === "quiet" ? "I didn’t hear that — tap “Say it” and speak up!" : "Good try! Tap “Say it” to go again."}
+            </p>
+          )}
+          <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
+            <button className="mc-btn mc-btn-blue px-3 py-2 text-sm" onClick={read}>
+              <IconSpeaker size={16} /> {status === "reading" ? "Reading…" : "Hear it"}
+            </button>
+            {status !== "reading" && sr && (
               <button
                 className={`mc-btn mc-btn-green px-3 py-2 text-sm ${status === "listening" ? "anim-mic" : ""}`}
                 onClick={status === "listening" ? undefined : listen}
               >
                 <IconMic size={16} /> {status === "listening" ? "Listening…" : "Say it"}
               </button>
-            ) : (
+            )}
+            {status !== "reading" && (!sr || tries >= 3) && (
               <button className="mc-btn mc-btn-green px-3 py-2 text-sm" onClick={() => onResult(true)}>
                 <IconCheck size={16} /> They said it!
               </button>
-            ))}
-        </div>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

@@ -162,7 +162,7 @@ export default function App() {
     const c = ctx.current;
     if (c.screen !== "game" || c.dead || c.chest || c.showLearn || c.paused || c.limitHit) return;
     const un = c.today.words.filter((d) => !d.done);
-    const pick = un.find((d) => !d.word.anchor) ?? un[0] ?? { word: WORDS[Math.floor(Math.random() * 17)], isNew: false, done: false };
+    const pick = un.find((d) => !d.word.anchor) ?? un[0] ?? { word: WORDS[Math.floor(Math.random() * WORDS.length)], isNew: false, done: false };
     sfx.pop();
     setChest({ key, x, y, z, word: pick.word, isNew: pick.isNew });
   };

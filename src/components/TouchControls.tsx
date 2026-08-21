@@ -61,10 +61,12 @@ export default function TouchControls({ engine }: Props) {
   };
 
   return (
-    <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 25, touchAction: "none" }}>
-      {/* look area */}
+    // Sits BELOW the HUD (z-20) on purpose: the look area covers the whole screen,
+    // so the HUD's own buttons (craft, words, hotbar) must receive taps first.
+    <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 15, touchAction: "none" }}>
+      {/* look area — full screen, behind every other control */}
       <div
-        className="absolute inset-y-0 right-0 w-[58%] pointer-events-auto"
+        className="absolute inset-0 pointer-events-auto"
         onPointerDown={lookStart}
         onPointerMove={lookMove}
         onPointerUp={lookEnd}

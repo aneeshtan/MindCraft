@@ -1,0 +1,361 @@
+// Talks to server/index.js over one WebSocket.
+//
+// The client is deliberately dumb: it forwards what the player does and applies
+// what everybody else did. There is no client-side prediction to unwind and no
+// authority to argue about, because the only shared state is "which block is at
+// this spot" — last write wins, which is exactly how two people building a house
+// together expect it to behave.
+
+export type NetStatus = "offline" | "connecting" | "online" | "error";
+
+export interface RoomCard {
+  code: string;
+  name: string;
+  players: number;
+  day: number;
+  waiting: boolean;
+}
+
+export interface PeerInit {
+  id: number;
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export type BlockEdit = [number, number, number, number];
+/** [id, x, y, z, yaw, moving] */
+export type PoseRow = [number, number, number, number, number, number];
+
+export interface JoinedInfo {
+  code: string;
+  seed: number;
+  day: number;
+  dayFrac: number;
+  host: boolean;
+  hostName: string;
+  edits: BlockEdit[];
+  opened: string[];
+  players: PeerInit[];
+}
+
+export interface HostPayload {
+  seed: number;
+  day: number;
+  dayFrac: number;
+  edits: BlockEdit[];
+  opened: string[];
+}
+
+export interface NetHandlers {
+  onStatus: (s: NetStatus, detail?: string) => void;
+  onRooms: (rooms: RoomCard[]) => void;
+  onJoined: (info: JoinedInfo) => void;
+  onRejected: (why: string) => void;
+  onPeerAdd: (p: PeerInit) => void;
+  onPeerGone: (id: number, name: string) => void;
+  onPoses: (rows: PoseRow[]) => void;
+  onBlock: (x: number, y: number, z: number, id: number) => void;
+  onChest: (x: number, y: number, z: number, name: string) => void;
+  onCheer: (word: string, x: number, y: number, z: number, name: string) => void;
+  onTime: (day: number, dayFrac: number) => void;
+  onHostChange: (id: number, name: string) => void;
+}
+
+const URL_KEY = "wc_net_url";
+
+const isLocalHost = (host: string): boolean =>
+  host === "localhost" ||
+  host.endsWith(".local") ||
+  /^127\./.test(host) ||
+  /^10\./.test(host) ||
+  /^192\.168\./.test(host) ||
+  /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+
+/** The address to try when the player has not typed one: wherever this page came from. */
+export function defaultServerUrl(): string {
+  if (typeof window === "undefined") return "";
+  const loc = window.location;
+  if (loc.protocol !== "http:" && loc.protocol !== "https:") return "";
+  return `${loc.protocol === "https:" ? "wss" : "ws"}://${loc.host}/ws`;
+}
+
+export function loadServerUrl(): string {
+  try {
+    return localStorage.getItem(URL_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveServerUrl(url: string): void {
+  try {
+    localStorage.setItem(URL_KEY, url);
+  } catch {
+    /* noop */
+  }
+}
+
+/**
+ * Turn whatever a grown-up typed into a WebSocket URL.
+ * "192.168.1.20" and "wordcraft.fly.dev" both need to just work.
+ */
+export function normalizeServerUrl(input: string): string {
+  const raw = input.trim();
+  if (!raw) return defaultServerUrl();
+  let url = raw;
+  if (/^https:\/\//i.test(url)) url = "wss://" + url.slice(8);
+  else if (/^http:\/\//i.test(url)) url = "ws://" + url.slice(7);
+  else if (!/^wss?:\/\//i.test(url)) {
+    const hostOnly = url.split("/")[0].split(":")[0];
+    const hasPort = /:\d+/.test(url.split("/")[0]);
+    if (isLocalHost(hostOnly)) url = `ws://${hasPort ? url : `${url.replace(/\/+$/, "")}:8787`}`;
+    else url = `wss://${url}`;
+  }
+  try {
+    const u = new URL(url);
+    if (u.pathname === "/" || u.pathname === "") u.pathname = "/ws";
+    return u.toString().replace(/\/$/, "");
+  } catch {
+    return url;
+  }
+}
+
+/** Browsers refuse a plain ws:// socket from an https:// page. Say so in words a human can act on. */
+export function mixedContentWarning(url: string): string | null {
+  if (typeof window === "undefined") return null;
+  if (window.location.protocol === "https:" && url.startsWith("ws://")) {
+    return "This page is on https, so it can only reach a server address that starts with https/wss. Open the game from the server's own address instead.";
+  }
+  return null;
+}
+
+export class NetClient {
+  handlers: Partial<NetHandlers> = {};
+  status: NetStatus = "offline";
+  myId = 0;
+  code: string | null = null;
+  isHost = false;
+  url = "";
+
+  private ws: WebSocket | null = null;
+  private name = "";
+  private color = "";
+  private retry = 0;
+  private retryTimer = 0;
+  private wanted = false;   // player asked to be online (vs. we closed on purpose)
+  private rejoin: string | null = null;
+  private poseTimer = 0;
+  private lastPose = { x: 0, y: 0, z: 0, yaw: 0, mv: 0 };
+
+  setIdentity(name: string, color: string): void {
+    this.name = name;
+    this.color = color;
+    this.send({ t: "hello", name, color });
+  }
+
+  connect(url: string): void {
+    const target = normalizeServerUrl(url);
+    const warn = mixedContentWarning(target);
+    if (warn) {
+      this.setStatus("error", warn);
+      return;
+    }
+    this.url = target;
+    this.wanted = true;
+    this.open();
+  }
+
+  private open(): void {
+    this.closeSocket();
+    this.setStatus("connecting");
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(this.url);
+    } catch {
+      this.setStatus("error", "That address does not look like a server.");
+      return;
+    }
+    this.ws = ws;
+
+    ws.onopen = () => {
+      this.retry = 0;
+      this.setStatus("online");
+      if (this.name) this.send({ t: "hello", name: this.name, color: this.color });
+      if (this.rejoin) this.send({ t: "join", code: this.rejoin });
+      else this.send({ t: "rooms" });
+    };
+
+    ws.onmessage = (ev) => this.handle(ev.data);
+
+    ws.onclose = () => {
+      this.ws = null;
+      if (!this.wanted) {
+        this.setStatus("offline");
+        return;
+      }
+      // Keep the room code so a dropped iPad walks straight back into the world.
+      this.rejoin = this.code ?? this.rejoin;
+      this.setStatus("connecting", "Reconnecting…");
+      this.retry = Math.min(this.retry + 1, 6);
+      const wait = Math.min(8000, 400 * 2 ** this.retry);
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = window.setTimeout(() => {
+        if (this.wanted) this.open();
+      }, wait);
+    };
+
+    ws.onerror = () => {
+      if (this.status === "connecting" && this.retry === 0) {
+        this.setStatus("error", "Could not reach that server. Is it running?");
+      }
+    };
+  }
+
+  disconnect(): void {
+    this.wanted = false;
+    this.rejoin = null;
+    this.code = null;
+    this.isHost = false;
+    window.clearTimeout(this.retryTimer);
+    this.closeSocket();
+    this.setStatus("offline");
+  }
+
+  private closeSocket(): void {
+    const ws = this.ws;
+    this.ws = null;
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    try {
+      ws.close();
+    } catch {
+      /* already closed */
+    }
+  }
+
+  private setStatus(s: NetStatus, detail?: string): void {
+    this.status = s;
+    this.handlers.onStatus?.(s, detail);
+  }
+
+  private send(msg: Record<string, unknown>): void {
+    const ws = this.ws;
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  }
+
+  // ------------------------------------------------------------- actions ---
+  refreshRooms(): void {
+    this.send({ t: "rooms" });
+  }
+
+  hostWorld(payload: HostPayload): void {
+    this.send({ t: "host", ...payload });
+  }
+
+  joinRoom(code: string): void {
+    this.rejoin = code.toUpperCase();
+    this.send({ t: "join", code: code.toUpperCase() });
+  }
+
+  leaveRoom(): void {
+    this.send({ t: "leave" });
+    this.code = null;
+    this.isHost = false;
+    this.rejoin = null;
+  }
+
+  /** Called every frame; only actually sends ~12x a second, and only when something moved. */
+  sendPose(x: number, y: number, z: number, yaw: number, moving: boolean, dt: number): void {
+    if (!this.code) return;
+    this.poseTimer -= dt;
+    if (this.poseTimer > 0) return;
+    this.poseTimer = 1 / 12;
+    const mv = moving ? 1 : 0;
+    const p = this.lastPose;
+    if (Math.abs(p.x - x) < 0.02 && Math.abs(p.y - y) < 0.02 && Math.abs(p.z - z) < 0.02 && Math.abs(p.yaw - yaw) < 0.02 && p.mv === mv) {
+      return;
+    }
+    this.lastPose = { x, y, z, yaw, mv };
+    this.send({ t: "pose", x, y, z, yaw, mv });
+  }
+
+  sendBlock(x: number, y: number, z: number, id: number): void {
+    if (this.code) this.send({ t: "block", x, y, z, id });
+  }
+
+  sendChest(x: number, y: number, z: number): void {
+    if (this.code) this.send({ t: "chest", x, y, z });
+  }
+
+  sendCheer(word: string, x: number, y: number, z: number): void {
+    if (this.code) this.send({ t: "cheer", w: word, x, y, z });
+  }
+
+  sendTime(day: number, dayFrac: number): void {
+    if (this.code && this.isHost) this.send({ t: "time", day, dayFrac });
+  }
+
+  // ------------------------------------------------------------ incoming ---
+  private handle(data: unknown): void {
+    let m: Record<string, unknown>;
+    try {
+      m = JSON.parse(String(data));
+    } catch {
+      return;
+    }
+    const h = this.handlers;
+    switch (m.t) {
+      case "welcome":
+        this.myId = Number(m.id) || 0;
+        break;
+      case "rooms":
+        h.onRooms?.((m.rooms as RoomCard[]) ?? []);
+        break;
+      case "joined": {
+        const info = m as unknown as JoinedInfo;
+        this.code = info.code;
+        this.isHost = !!info.host;
+        this.rejoin = info.code;
+        h.onJoined?.(info);
+        break;
+      }
+      case "nope":
+        this.rejoin = null;
+        h.onRejected?.(String(m.why ?? "That did not work."));
+        break;
+      case "left":
+        this.code = null;
+        this.isHost = false;
+        break;
+      case "add":
+        h.onPeerAdd?.(m.p as PeerInit);
+        break;
+      case "gone":
+        h.onPeerGone?.(Number(m.id), String(m.name ?? "Someone"));
+        break;
+      case "poses":
+        h.onPoses?.((m.p as PoseRow[]) ?? []);
+        break;
+      case "block":
+        h.onBlock?.(Number(m.x), Number(m.y), Number(m.z), Number(m.id));
+        break;
+      case "chest":
+        h.onChest?.(Number(m.x), Number(m.y), Number(m.z), String(m.name ?? "A friend"));
+        break;
+      case "cheer":
+        h.onCheer?.(String(m.w ?? ""), Number(m.x), Number(m.y), Number(m.z), String(m.name ?? "A friend"));
+        break;
+      case "time":
+        h.onTime?.(Number(m.day), Number(m.dayFrac));
+        break;
+      case "host":
+        this.isHost = Number(m.id) === this.myId;
+        h.onHostChange?.(Number(m.id), String(m.name ?? ""));
+        break;
+    }
+  }
+}

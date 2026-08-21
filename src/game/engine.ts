@@ -103,6 +103,8 @@ export class Engine {
   private onGround = false;
   private inWater = false;
   private fallDist = 0;
+  private jumpBuf = 0;
+  private coyote = 0;
   private hearts = 10;
   private invuln = 0;
   private dead = false;
@@ -317,7 +319,12 @@ export class Engine {
 
   private giveStarterInv(): void {
     if (Object.keys(this.inv).length === 0) {
-      this.inv = { [B.DIRT]: 20, [B.PLANK]: 12, [B.STONE]: 10 };
+      // Slot 0 is Grass, so it must be stocked — otherwise the very first
+      // "place" tap only ever answers "No Grass left".
+      this.inv = {
+        [B.GRASS]: 20, [B.DIRT]: 20, [B.STONE]: 16, [B.SAND]: 12,
+        [B.LOG]: 8, [B.PLANK]: 12, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
+      };
     }
   }
 
@@ -397,13 +404,13 @@ export class Engine {
 
   jump(): void {
     if (this.dead) return;
-    if (this.onGround) {
-      this.vel.y = 8.4;
-      this.onGround = false;
-      sfx.hop();
-    } else if (this.inWater) {
+    if (this.inWater) {
       this.vel.y = 5.2;
+      return;
     }
+    // buffered: a tap slightly before landing still jumps, so little
+    // fingers never have to hit the exact frame.
+    this.jumpBuf = 0.22;
   }
 
   setMove(x: number, y: number): void {
@@ -484,6 +491,8 @@ export class Engine {
     if (this.dead || this.paused) return;
     const hit = this.raycast(6);
     if (!hit || !hit.n) return;
+    // ray started inside a solid block — there is no face to build against
+    if (hit.n[0] === 0 && hit.n[1] === 0 && hit.n[2] === 0) return;
     const tx = hit.x + hit.n[0];
     const ty = hit.y + hit.n[1];
     const tz = hit.z + hit.n[2];
@@ -721,6 +730,48 @@ export class Engine {
   // ---------------- physics ----------------
   private solidAt(x: number, y: number, z: number): boolean {
     return SOLID[this.world.getBlockGen(Math.floor(x), Math.floor(y), Math.floor(z))] === true;
+  }
+
+  /** True when the full player box fits with its feet at (x, y, z). */
+  private playerFits(x: number, y: number, z: number): boolean {
+    const hw = 0.3 - 0.02;
+    for (const yy of [y + 0.1, y + 0.9, y + 1.7]) {
+      if (
+        this.solidAt(x - hw, yy, z - hw) || this.solidAt(x + hw, yy, z - hw) ||
+        this.solidAt(x - hw, yy, z + hw) || this.solidAt(x + hw, yy, z + hw)
+      ) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Horizontal move with a real step-up: when a one-block ledge blocks the way,
+   * retry the same move lifted by a block and keep it only if the player fits
+   * there. Gravity then settles them onto the ledge.
+   */
+  private moveHorizontal(dx: number, dz: number): void {
+    const sx = this.pos.x, sy = this.pos.y, sz = this.pos.z;
+    const blockedX = this.collide("x", dx);
+    const blockedZ = this.collide("z", dz);
+    if (!blockedX && !blockedZ) return;
+    if (!this.onGround) return;
+    // how far the blocked slide actually got us
+    const slideX = this.pos.x, slideZ = this.pos.z;
+    const slideGain = Math.abs(slideX - sx) + Math.abs(slideZ - sz);
+
+    const lift = 1.05;
+    this.pos.set(sx, sy + lift, sz);
+    if (this.playerFits(this.pos.x, this.pos.y, this.pos.z)) {
+      this.collide("x", dx);
+      this.collide("z", dz);
+      const stepGain = Math.abs(this.pos.x - sx) + Math.abs(this.pos.z - sz);
+      if (stepGain > slideGain + 1e-4 && this.playerFits(this.pos.x, this.pos.y, this.pos.z)) {
+        if (this.vel.y < 0) this.vel.y = 0;
+        this.fallDist = 0;
+        return;
+      }
+    }
+    this.pos.set(slideX, sy, slideZ);
   }
 
   private collide(axis: "x" | "y" | "z", delta: number): boolean {
@@ -1172,26 +1223,44 @@ export class Engine {
       for (let dz = -3; dz <= 3; dz++)
         for (let dy = -2; dy <= 3; dy++) {
           const id = this.world.getBlock(px + dx, py + dy, pz + dz);
-          if (id === B.LOG || id === B.LEAVES) found.add("tree");
-          else if (id === B.WATER) found.add("water");
+          if (id === B.LOG || id === B.LEAVES) {
+            found.add("tree");
+            if (id === B.LOG) found.add("wood");
+            if (id === B.LEAVES) found.add("leaf");
+          } else if (id === B.WATER) found.add("water");
           else if (id === B.FLOWER_R || id === B.FLOWER_Y) found.add("flower");
-          else if (id === B.STONE) found.add("rock");
+          else if (id === B.STONE || id === B.COBBLE) found.add("rock");
           else if (id === B.SAND) found.add("sand");
           else if (id === B.GRASS) found.add("grass");
+          else if (id === B.DIRT) found.add("dirt");
+          else if (id === B.SNOW) found.add("snow");
+          else if (id === B.GLASS) found.add("glass");
+          else if (id === B.LAMP) found.add("lamp");
+          else if (id === B.GOLD || id === B.GOLDORE) found.add("gold");
+          else if (id === B.DIAMOND || id === B.GEM || id === B.CRYSTAL) found.add("diamond");
+          else if (id === B.CHEST) found.add("box");
           else if (id === B.PLANK) planks++;
         }
     if (planks >= 4) found.add("house");
+    if (this.raining) found.add("rain");
+    if (this.pos.y < SEA - 6) found.add("cave");
     for (const m of this.mobs) {
-      if (m.kind === "sheep" || m.kind === "pig" || m.kind === "chicken") {
-        if (m.group.position.distanceTo(this.pos) < 6) found.add(m.kind);
-      }
+      const d = m.group.position.distanceTo(this.pos);
+      if (d >= 6) continue;
+      if (m.kind === "sheep" || m.kind === "pig" || m.kind === "chicken") found.add(m.kind);
+      else if (m.kind === "bunny") found.add("bunny");
+      else if (m.kind === "zombie") found.add("zombie");
+      else if (m.kind === "villager") found.add("friend");
     }
     const elev = Math.sin(this.dayFrac * Math.PI * 2);
     if (this.pitch < -0.55) {
+      found.add("sky");
+      found.add("cloud");
       if (elev > 0.25) found.add("sun");
       if (elev < -0.15) {
         found.add("moon");
         found.add("star");
+        found.add("night");
       }
     }
     for (const a of found) {
@@ -1297,18 +1366,46 @@ export class Engine {
       this.vel.x = wx * speed;
       this.vel.z = wz * speed;
 
+      // jump buffer + coyote time
+      this.coyote = this.onGround ? 0.12 : Math.max(0, this.coyote - dt);
+      this.jumpBuf = Math.max(0, this.jumpBuf - dt);
+      if (this.jumpBuf > 0 && !this.inWater && (this.onGround || this.coyote > 0)) {
+        this.vel.y = 8.4;
+        this.onGround = false;
+        this.coyote = 0;
+        this.jumpBuf = 0;
+        this.fallDist = 0;
+        sfx.hop();
+      }
+
       if (this.inWater) {
         this.vel.y = Math.max(this.vel.y - 8 * dt, -3);
         if (this.keys.Space) this.vel.y = 4;
       } else {
-        this.vel.y -= 24 * dt;
+        // terminal velocity keeps a long fall from outrunning collision
+        this.vel.y = Math.max(this.vel.y - 24 * dt, -28);
       }
 
       const prevY = this.pos.y;
-      this.collide("x", this.vel.x * dt);
-      this.collide("z", this.vel.z * dt);
-      const hitGround = this.collide("y", this.vel.y * dt);
-      if (hitGround && this.vel.y <= 0) {
+      // Substep so no single move exceeds ~0.4 blocks — otherwise a fast fall
+      // steps clean over the floor and the player drops out of the world.
+      const maxStep = 0.4;
+      const travel = Math.max(
+        Math.abs(this.vel.x * dt), Math.abs(this.vel.y * dt), Math.abs(this.vel.z * dt)
+      );
+      const steps = Math.max(1, Math.min(8, Math.ceil(travel / maxStep)));
+      const sdt = dt / steps;
+      let hitGround = false;
+      for (let s = 0; s < steps; s++) {
+        this.moveHorizontal(this.vel.x * sdt, this.vel.z * sdt);
+        const falling = this.vel.y <= 0;
+        // only a downward hit is ground; a ceiling bonk must not re-arm the jump
+        if (this.collide("y", this.vel.y * sdt) && falling) {
+          hitGround = true;
+          break;
+        }
+      }
+      if (hitGround) {
         const fell = this.fallDist;
         this.fallDist = 0;
         this.onGround = true;
@@ -1324,17 +1421,7 @@ export class Engine {
         this.onGround = false;
         if (this.vel.y < 0) this.fallDist += prevY - this.pos.y;
       }
-      // step-up assist for little explorers
-      if ((this.vel.x !== 0 || this.vel.z !== 0) && this.onGround) {
-        const ahead = 0.42;
-        const ax = this.pos.x + Math.sign(this.vel.x) * ahead;
-        const az = this.pos.z + Math.sign(this.vel.z) * ahead;
-        const blockedAhead =
-          this.solidAt(ax, this.pos.y + 0.5, this.pos.z) || this.solidAt(this.pos.x, this.pos.y + 0.5, az);
-        const aboveFree =
-          !this.solidAt(ax, this.pos.y + 1.2, this.pos.z) && !this.solidAt(this.pos.x, this.pos.y + 1.2, az);
-        if (blockedAhead && aboveFree && this.vel.y <= 0.01) this.pos.y += 0.55;
-      }
+      // (step-up is handled inside moveHorizontal, which verifies the player fits)
       if (this.pos.y < -8) this.resetPlayer();
 
       // walking bob + sparkle trail reward
