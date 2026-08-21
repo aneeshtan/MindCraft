@@ -1,0 +1,484 @@
+import * as THREE from "three";
+import { TILE, tileFor, simpleTile, B, CROSS } from "./blocks";
+
+// ---------- procedural 16x16 tile painters (all original art) ----------
+type Px = (x: number, y: number, color: string) => void;
+type Painter = (px: Px, rnd: () => number) => void;
+
+function makeRnd(seed: number): () => number {
+  let s = seed % 2147483647;
+  if (s <= 0) s += 2147483646;
+  return () => {
+    s = (s * 16807) % 2147483647;
+    return (s - 1) / 2147483646;
+  };
+}
+
+function speckle(px: Px, rnd: () => number, base: string, dark: string, light: string, n = 42): void {
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, base);
+  for (let i = 0; i < n; i++) {
+    px(Math.floor(rnd() * 16), Math.floor(rnd() * 16), rnd() > 0.5 ? dark : light);
+  }
+}
+
+function oreTile(base: [string, string, string], nugget: string, shine: string): Painter {
+  return (px, rnd) => {
+    speckle(px, rnd, base[0], base[1], base[2], 46);
+    for (let i = 0; i < 5; i++) {
+      const x = 1 + Math.floor(rnd() * 13);
+      const y = 1 + Math.floor(rnd() * 13);
+      px(x, y, nugget);
+      px(x + 1, y, nugget);
+      px(x, y + 1, nugget);
+      px(x + 1, y + 1, shine);
+    }
+  };
+}
+
+function flowerTile(petal: string, petal2: string, center: string): Painter {
+  return (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (let y = 8; y < 15; y++) {
+      px(7, y, "#3e7a1f");
+      px(8, y, "#4c9128");
+    }
+    px(5, 10, "#4c9128");
+    px(6, 9, "#3e7a1f");
+    const petals: [number, number][] = [
+      [6, 3], [7, 2], [8, 2], [9, 3], [6, 4], [9, 4], [5, 4], [10, 4], [6, 5], [9, 5], [7, 6], [8, 6],
+    ];
+    petals.forEach(([x, y]) => px(x, y, petal));
+    [[7, 3], [8, 3], [7, 4], [8, 4], [7, 5], [8, 5], [6, 4], [9, 5]].forEach(([x, y]) => px(x, y, petal2));
+    px(7, 4, center);
+    px(8, 4, center);
+    px(7, 5, center);
+    px(8, 5, center);
+  };
+}
+
+const STONE_BASE: [string, string, string] = ["#8a8a8a", "#747474", "#9c9c9c"];
+
+const painters: Record<number, Painter> = {
+  [TILE.GRASS_TOP]: (px, rnd) => speckle(px, rnd, "#6faf4a", "#5c9a3c", "#82c258", 60),
+  [TILE.GRASS_SIDE]: (px, rnd) => {
+    speckle(px, rnd, "#8a5f3c", "#75502f", "#9a6d45", 40);
+    for (let x = 0; x < 16; x++) {
+      const h = 2 + Math.floor(rnd() * 3);
+      for (let y = 0; y < h; y++) px(x, y, rnd() > 0.5 ? "#6faf4a" : "#5c9a3c");
+    }
+  },
+  [TILE.DIRT]: (px, rnd) => speckle(px, rnd, "#8a5f3c", "#6f4a2c", "#9a6d45", 50),
+  [TILE.STONE]: (px, rnd) => speckle(px, rnd, ...STONE_BASE, 46),
+  [TILE.SAND]: (px, rnd) => speckle(px, rnd, "#d9cf9f", "#c4b988", "#e8e0b4", 40),
+  [TILE.LOG_SIDE]: (px, rnd) => {
+    for (let x = 0; x < 16; x++) {
+      const stripe = x % 4 === 0 ? "#55401f" : x % 4 === 2 ? "#7a5c32" : "#6b4f2a";
+      for (let y = 0; y < 16; y++) px(x, y, rnd() > 0.92 ? "#55401f" : stripe);
+    }
+  },
+  [TILE.LOG_TOP]: (px, rnd) => {
+    speckle(px, rnd, "#b09055", "#9a7c46", "#c2a165", 20);
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
+        if (d > 6.5) px(x, y, "#6b4f2a");
+        else if (Math.floor(d) % 2 === 0) px(x, y, "#8f7240");
+      }
+  },
+  [TILE.LEAVES]: (px, rnd) => speckle(px, rnd, "#3e7a1f", "#2f6214", "#4c9128", 70),
+  [TILE.WATER]: (px, rnd) => {
+    speckle(px, rnd, "#3f6fd1", "#3763bd", "#4a7ce0", 30);
+    for (let i = 0; i < 8; i++) {
+      const y = Math.floor(rnd() * 16);
+      const x = Math.floor(rnd() * 12);
+      px(x, y, "#6b98e8");
+      px(x + 1, y, "#6b98e8");
+    }
+  },
+  [TILE.PLANK]: (px, rnd) => {
+    speckle(px, rnd, "#b08a4f", "#9a763f", "#c09a5f", 30);
+    for (let y = 0; y < 16; y++) if (y % 4 === 3) for (let x = 0; x < 16; x++) px(x, y, "#8f6f3a");
+    px(2, 1, "#7a5c2c");
+    px(13, 5, "#7a5c2c");
+    px(4, 9, "#7a5c2c");
+    px(11, 13, "#7a5c2c");
+  },
+  [TILE.COBBLE]: (px, rnd) => {
+    speckle(px, rnd, "#7d7d7d", "#666666", "#949494", 40);
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        if (x % 5 === 4 || y % 4 === 3) px(x, y, "#5a5a5a");
+      }
+  },
+  [TILE.GLASS]: (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (let i = 0; i < 16; i++) {
+      px(i, 0, "#d8f0f4");
+      px(i, 15, "#d8f0f4");
+      px(0, i, "#d8f0f4");
+      px(15, i, "#d8f0f4");
+    }
+    px(3, 3, "#e8f8fa");
+    px(4, 4, "#e8f8fa");
+    px(5, 5, "#e8f8fa");
+  },
+  [TILE.SNOW]: (px, rnd) => speckle(px, rnd, "#f2f7fd", "#dde8f2", "#ffffff", 34),
+  [TILE.SNOW_SIDE]: (px, rnd) => {
+    speckle(px, rnd, "#8a5f3c", "#75502f", "#9a6d45", 40);
+    for (let x = 0; x < 16; x++) {
+      const h = 3 + Math.floor(rnd() * 3);
+      for (let y = 0; y < h; y++) px(x, y, rnd() > 0.5 ? "#f2f7fd" : "#e2ecf6");
+    }
+  },
+  [TILE.BRICK]: (px, rnd) => {
+    speckle(px, rnd, "#96503f", "#7f4234", "#a65c48", 24);
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        const row = Math.floor(y / 4);
+        const off = row % 2 === 0 ? 0 : 4;
+        if (y % 4 === 3 || (x + off) % 8 === 7) px(x, y, "#b7b7b7");
+      }
+  },
+  [TILE.BEDROCK]: (px, rnd) => speckle(px, rnd, "#3a3a3a", "#252525", "#565656", 60),
+  [TILE.COAL]: oreTile(STONE_BASE, "#26262b", "#3d3d44"),
+  [TILE.IRON]: oreTile(STONE_BASE, "#c9987a", "#e8c4a8"),
+  [TILE.GOLDORE]: oreTile(STONE_BASE, "#e8c93f", "#ffe98a"),
+  [TILE.GEM]: oreTile(STONE_BASE, "#d65fd6", "#f29df2"),
+  [TILE.GOLD]: (px, rnd) => speckle(px, rnd, "#f4c53d", "#d3a322", "#ffe27a", 36),
+  [TILE.CHEST_FRONT]: (px, rnd) => {
+    speckle(px, rnd, "#9a6b33", "#82582a", "#b07e42", 26);
+    for (let i = 0; i < 16; i++) {
+      px(i, 0, "#5c3d1c");
+      px(i, 7, "#5c3d1c");
+      px(i, 15, "#5c3d1c");
+      px(0, i, "#5c3d1c");
+      px(15, i, "#5c3d1c");
+    }
+    px(7, 6, "#ffd83d");
+    px(8, 6, "#ffd83d");
+    px(7, 7, "#b8860b");
+    px(8, 7, "#b8860b");
+    px(7, 8, "#ffd83d");
+    px(8, 8, "#ffd83d");
+    px(7, 9, "#8a6508");
+    px(8, 9, "#8a6508");
+    void rnd;
+  },
+  [TILE.CHEST_SIDE]: (px, rnd) => {
+    speckle(px, rnd, "#8f6230", "#7a5227", "#a5743c", 26);
+    for (let i = 0; i < 16; i++) {
+      px(i, 0, "#5c3d1c");
+      px(i, 15, "#5c3d1c");
+      px(0, i, "#5c3d1c");
+      px(15, i, "#5c3d1c");
+    }
+  },
+  [TILE.CHEST_TOP]: (px, rnd) => {
+    speckle(px, rnd, "#a5743c", "#8f6230", "#b8834a", 26);
+    for (let i = 0; i < 16; i++) {
+      px(i, 0, "#5c3d1c");
+      px(i, 15, "#5c3d1c");
+      px(0, i, "#5c3d1c");
+      px(15, i, "#5c3d1c");
+    }
+    for (let i = 2; i < 14; i++) px(i, 7, "#5c3d1c");
+  },
+  [TILE.LAMP]: (px, rnd) => {
+    for (let y = 0; y < 16; y++)
+      for (let x = 0; x < 16; x++) {
+        const d = Math.hypot(x - 7.5, y - 7.5);
+        px(x, y, d < 2.5 ? "#fffbe0" : d < 5 ? "#ffe98a" : d < 7 ? "#f4c53d" : "#c9992a");
+      }
+    void rnd;
+  },
+  [TILE.CRYSTAL]: (px, rnd) => {
+    speckle(px, rnd, "#b06fe0", "#9554c9", "#cf96f2", 40);
+    for (let i = 0; i < 6; i++) {
+      const x = 2 + Math.floor(rnd() * 11);
+      const y = 2 + Math.floor(rnd() * 11);
+      px(x, y, "#f2d9ff");
+      px(x + 1, y + 1, "#f2d9ff");
+    }
+  },
+  [TILE.DIAMOND]: (px, rnd) => {
+    speckle(px, rnd, "#5fd6d6", "#3fb8b8", "#8af2f2", 36);
+    for (let i = 0; i < 5; i++) {
+      const x = 2 + Math.floor(rnd() * 11);
+      const y = 2 + Math.floor(rnd() * 11);
+      px(x, y, "#e0ffff");
+      px(x + 1, y, "#b8f8f8");
+    }
+  },
+  [TILE.FLOWER_R]: flowerTile("#e04343", "#c22f2f", "#ffd83d"),
+  [TILE.FLOWER_Y]: flowerTile("#ffd83d", "#f4c020", "#e07b1f"),
+};
+
+const tileCanvases: Record<number, HTMLCanvasElement> = {};
+
+export function getTileCanvas(t: number): HTMLCanvasElement {
+  if (tileCanvases[t]) return tileCanvases[t];
+  const c = document.createElement("canvas");
+  c.width = 16;
+  c.height = 16;
+  const g = c.getContext("2d")!;
+  const painter = painters[t] ?? painters[TILE.STONE];
+  painter((x, y, col) => {
+    g.fillStyle = col;
+    g.fillRect(x, y, 1, 1);
+  }, makeRnd(t * 977 + 13));
+  tileCanvases[t] = c;
+  return c;
+}
+
+// Atlas: 8 x 4 tiles of 16px = 128x64
+export function createAtlasTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 64;
+  const g = c.getContext("2d")!;
+  for (const key of Object.keys(painters)) {
+    const t = Number(key);
+    g.drawImage(getTileCanvas(t), (t % 8) * 16, Math.floor(t / 8) * 16);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function atlasUV(t: number): [number, number, number, number] {
+  const u0 = ((t % 8) * 16) / 128;
+  const v0 = 1 - ((Math.floor(t / 8) + 1) * 16) / 64;
+  return [u0, v0, u0 + 16 / 128, v0 + 16 / 64];
+}
+
+export function tileOf(id: number, face: number): number {
+  const s = simpleTile(id);
+  if (s !== undefined && face !== 2 && face !== 3) return s;
+  if (s !== undefined && (face === 2 || face === 3)) return s;
+  return tileFor(id, face);
+}
+
+export function tileOfFace(id: number, face: number): number {
+  const s = simpleTile(id);
+  return s !== undefined ? s : tileFor(id, face);
+}
+
+export { CROSS };
+
+// ---------- isometric hotbar icons ----------
+const iconCache: Record<number, string> = {};
+
+function shadedTile(t: number, amount: number): HTMLCanvasElement {
+  const src = getTileCanvas(t);
+  const c = document.createElement("canvas");
+  c.width = 16;
+  c.height = 16;
+  const g = c.getContext("2d")!;
+  g.drawImage(src, 0, 0);
+  g.fillStyle = `rgba(0,0,0,${amount})`;
+  g.fillRect(0, 0, 16, 16);
+  return c;
+}
+
+export function getBlockIcon(id: number): string {
+  if (iconCache[id]) return iconCache[id];
+  const size = 48;
+  const c = document.createElement("canvas");
+  c.width = size;
+  c.height = size;
+  const g = c.getContext("2d")!;
+  g.imageSmoothingEnabled = false;
+  const topT = tileFor(id, 3);
+  const sideT = tileFor(id, 0);
+  const top = getTileCanvas(topT);
+  const left = shadedTile(sideT, 0.34);
+  const right = shadedTile(sideT, 0.18);
+  g.setTransform(1.25, 0.625, -1.25, 0.625, 24, 4);
+  g.drawImage(top, 0, 0);
+  g.setTransform(1.25, 0.625, 0, 1.375, 4, 14.5);
+  g.drawImage(left, 0, 0);
+  g.setTransform(1.25, -0.625, 0, 1.375, 24, 25.5);
+  g.drawImage(right, 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const url = c.toDataURL();
+  iconCache[id] = url;
+  return url;
+}
+
+// ---------- sky / effects ----------
+export function makeSquareSkyTexture(base: string, spots: string | null): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 16;
+  c.height = 16;
+  const g = c.getContext("2d")!;
+  g.fillStyle = base;
+  g.fillRect(0, 0, 16, 16);
+  const rnd = makeRnd(4242);
+  if (spots) {
+    for (let i = 0; i < 10; i++) {
+      g.fillStyle = spots;
+      g.fillRect(2 + Math.floor(rnd() * 11), 2 + Math.floor(rnd() * 11), 2, 2);
+    }
+  }
+  g.fillStyle = "rgba(0,0,0,0.18)";
+  g.fillRect(0, 0, 16, 1);
+  g.fillRect(0, 15, 16, 1);
+  g.fillRect(0, 0, 1, 16);
+  g.fillRect(15, 0, 1, 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+export function makeCloudTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const g = c.getContext("2d")!;
+  const rnd = makeRnd(777);
+  for (let i = 0; i < 46; i++) {
+    const x = Math.floor(rnd() * 128);
+    const y = Math.floor(rnd() * 128);
+    const w = 8 + Math.floor(rnd() * 18);
+    const h = 6 + Math.floor(rnd() * 10);
+    g.fillStyle = `rgba(255,255,255,${0.32 + rnd() * 0.3})`;
+    g.fillRect(x, y, w, h);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+export function makeParticleTexture(): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 8;
+  c.height = 8;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ffffff";
+  g.fillRect(1, 1, 6, 6);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+export function makeGlowTexture(color: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+  grad.addColorStop(0, color);
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.generateMipmaps = false;
+  return tex;
+}
+
+// ---------- mob skins ----------
+export interface MobTextures {
+  zSkin: THREE.CanvasTexture;
+  zFace: THREE.CanvasTexture;
+  zShirt: THREE.CanvasTexture;
+  zPants: THREE.CanvasTexture;
+  wool: THREE.CanvasTexture;
+  sheepFace: THREE.CanvasTexture;
+  pigSkin: THREE.CanvasTexture;
+  pigFace: THREE.CanvasTexture;
+  chickBody: THREE.CanvasTexture;
+  chickFace: THREE.CanvasTexture;
+  bunny: THREE.CanvasTexture;
+}
+
+export function makeMobTextures(): MobTextures {
+  const mk = (base: string, seed: number, fn?: (g: CanvasRenderingContext2D, rnd: () => number) => void) => {
+    const c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 16;
+    const g = c.getContext("2d")!;
+    g.fillStyle = base;
+    g.fillRect(0, 0, 16, 16);
+    const rnd = makeRnd(seed);
+    for (let i = 0; i < 22; i++) {
+      g.fillStyle = `rgba(0,0,0,${0.05 + rnd() * 0.09})`;
+      g.fillRect(Math.floor(rnd() * 16), Math.floor(rnd() * 16), 1, 1);
+    }
+    if (fn) fn(g, rnd);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  return {
+    // goofy friendly zombie: big round eyes, silly grin
+    zSkin: mk("#5aa851", 11),
+    zFace: mk("#5aa851", 22, (g) => {
+      g.fillStyle = "#ffffff";
+      g.fillRect(2, 5, 4, 4);
+      g.fillRect(10, 5, 4, 4);
+      g.fillStyle = "#17331a";
+      g.fillRect(4, 6, 2, 2);
+      g.fillRect(11, 6, 2, 2);
+      g.fillStyle = "#2e5426";
+      g.fillRect(4, 11, 8, 2);
+      g.fillStyle = "#ffffff";
+      g.fillRect(5, 11, 2, 1);
+      g.fillRect(9, 11, 2, 1);
+    }),
+    zShirt: mk("#3aa7a7", 33),
+    zPants: mk("#5a5aa8", 44),
+    wool: mk("#f2efe6", 55),
+    sheepFace: mk("#d8d4c8", 66, (g) => {
+      g.fillStyle = "#2b2b2b";
+      g.fillRect(3, 6, 2, 2);
+      g.fillRect(11, 6, 2, 2);
+      g.fillStyle = "#c9a06a";
+      g.fillRect(6, 10, 4, 3);
+    }),
+    pigSkin: mk("#f0a5a0", 77),
+    pigFace: mk("#f0a5a0", 88, (g) => {
+      g.fillStyle = "#2b2b2b";
+      g.fillRect(3, 5, 2, 2);
+      g.fillRect(11, 5, 2, 2);
+      g.fillStyle = "#d98480";
+      g.fillRect(5, 9, 6, 4);
+      g.fillStyle = "#a85f5c";
+      g.fillRect(6, 10, 1, 2);
+      g.fillRect(9, 10, 1, 2);
+    }),
+    chickBody: mk("#f5f0dc", 99),
+    chickFace: mk("#f5f0dc", 111, (g) => {
+      g.fillStyle = "#2b2b2b";
+      g.fillRect(4, 6, 2, 2);
+      g.fillRect(10, 6, 2, 2);
+      g.fillStyle = "#e8912a";
+      g.fillRect(6, 9, 4, 2);
+      g.fillStyle = "#d63b2f";
+      g.fillRect(6, 0, 4, 2);
+    }),
+    bunny: mk("#e8e2da", 122, (g) => {
+      g.fillStyle = "#2b2b2b";
+      g.fillRect(4, 6, 2, 2);
+      g.fillRect(10, 6, 2, 2);
+      g.fillStyle = "#f0b8c0";
+      g.fillRect(7, 9, 2, 2);
+    }),
+  };
+}
+
+export { B };

@@ -1,0 +1,11 @@
+node_modules/
+
+# Build output — regenerate with `npm run build`; PUBLISH.md covers deploying it.
+dist/
+
+# macOS
+.DS_Store
+
+# Stale sandbox duplicate of this project (its own git repo) and its archive.
+workspace (2)/
+workspace (2).tar
