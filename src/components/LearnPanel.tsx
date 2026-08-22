@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Engine } from "../game/engine";
 import {
-  getTodaySet, recordWord, recordSentence, type DailyWord, type SentenceDef, type TodaySet, type Achievement, loadStats,
+  getTodaySet, recordWord, recordSentence, WORDS, type DailyWord, type SentenceDef, type TodaySet, type Achievement, loadStats,
 } from "../game/words";
 import { speak, stopSpeak, sfx } from "../game/audio";
 import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconChest } from "./icons";
@@ -193,6 +193,32 @@ export function speechMatches(heard: string, target: string, tolerance: number):
   return hit.length >= Math.max(1, t.length - 1);
 }
 
+// letter -> a rough phonetic spelling that a TTS voice reads as the letter's
+// *sound* ("t" -> "tuh") rather than its name ("t" -> "tee") — the building
+// block a pre-reader needs before they can blend a whole word.
+const PHONEME: Record<string, string> = {
+  a: "a", b: "buh", c: "kuh", d: "duh", e: "eh", f: "fff", g: "guh", h: "huh",
+  i: "ih", j: "juh", k: "kuh", l: "lll", m: "mmm", n: "nnn", o: "ah", p: "puh",
+  q: "kwuh", r: "rrr", s: "sss", t: "tuh", u: "uh", v: "vvv", w: "wuh",
+  x: "ks", y: "yuh", z: "zzz",
+};
+
+/** Speaks each letter's sound in turn, then the whole word — a "sound it out" pass. */
+function soundOutWord(word: string, onDone: () => void): void {
+  const letters = word.replace(/[^a-z]/gi, "").toLowerCase().split("");
+  let i = 0;
+  const next = () => {
+    if (i >= letters.length) {
+      speak(word, { rate: 0.7, onend: onDone });
+      return;
+    }
+    const ch = letters[i];
+    i++;
+    speak(PHONEME[ch] ?? ch, { rate: 0.65, onend: () => window.setTimeout(next, 120) });
+  };
+  next();
+}
+
 // ---------- word card (Listen -> Say) ----------
 interface SayCardProps {
   word: string;
@@ -210,6 +236,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   const [partial, setPartial] = useState("");
   const [tries, setTries] = useState(0);
   const [micBlocked, setMicBlocked] = useState(false);
+  const [sounding, setSounding] = useState(false);
   const handleRef = useRef<ListenHandle | null>(null);
   const sr = useMemo(() => speechSupported(), []) && !micBlocked;
   // after a few honest attempts, always offer a way through
@@ -219,6 +246,42 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
     letters.map((ch, i) => ({ ch, i })).sort(() => Math.random() - 0.5)
   );
 
+  // ---- warm-up: tap the matching picture before the harder Listen -> Say challenge ----
+  const [phase, setPhase] = useState<"match" | "learn">("match");
+  const [matchWrong, setMatchWrong] = useState<string | null>(null);
+  const options = useMemo(() => {
+    const seen = new Set([emoji]);
+    const decoys: string[] = [];
+    for (const w of WORDS.slice().sort(() => Math.random() - 0.5)) {
+      if (seen.has(w.emoji)) continue;
+      seen.add(w.emoji);
+      decoys.push(w.emoji);
+      if (decoys.length === 2) break;
+    }
+    return [emoji, ...decoys].sort(() => Math.random() - 0.5);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [word, emoji]);
+
+  const tapOption = (opt: string) => {
+    if (opt === emoji) {
+      sfx.ding();
+      setMatchWrong(null);
+      window.setTimeout(() => setPhase("learn"), 500);
+    } else {
+      sfx.wordFail();
+      setMatchWrong(opt);
+      window.setTimeout(() => setMatchWrong(null), 500);
+    }
+  };
+
+  const soundOut = () => {
+    if (sounding) return;
+    stopSpeak();
+    sfx.pop();
+    setSounding(true);
+    soundOutWord(word, () => setSounding(false));
+  };
+
   const listen = () => {
     sfx.pop();
     speak(word, {
@@ -227,13 +290,20 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   };
 
   useEffect(() => {
-    if (autoPlay) {
+    if (phase !== "match") return undefined;
+    const t = window.setTimeout(() => speak(word), 350);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  useEffect(() => {
+    if (autoPlay && phase === "learn") {
       const t = window.setTimeout(listen, 350);
       return () => window.clearTimeout(t);
     }
     return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [phase]);
 
   useEffect(
     () => () => {
@@ -305,80 +375,108 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
         </button>
       )}
       {title && <p className="font-display text-sm text-[#6ee7ff] pixel-shadow mb-1">{title}</p>}
-      <div className="text-6xl leading-none anim-floaty">{emoji}</div>
-      <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
-        {words.map((w, i) => (
-          <span key={i} className="font-display text-3xl sm:text-4xl text-[#ffd83d] pixel-shadow uppercase tracking-wide">
-            {w}
-          </span>
-        ))}
-      </div>
-
-      {status === "success" ? (
-        <div className="mt-4 anim-pop">
-          <p className="font-display text-2xl text-[#7dff8a] pixel-shadow">Great job!</p>
-          <div className="flex justify-center gap-1 mt-2">
-            {[0, 1, 2].map((i) => (
-              <IconStar key={i} size={26} className="text-[#ffd83d]" />
+      {phase === "match" ? (
+        <>
+          <div className="text-6xl leading-none anim-floaty">🔊</div>
+          <p className="mt-3 font-extrabold text-white/85">Which picture is it?</p>
+          <button className="mc-btn mc-btn-blue mt-2 px-3 py-1.5 text-xs" onClick={() => speak(word)}>
+            <IconSpeaker size={14} /> Hear it again
+          </button>
+          <div className="mt-4 flex items-center justify-center gap-3">
+            {options.map((opt, i) => (
+              <button
+                key={i}
+                onClick={() => tapOption(opt)}
+                className="mc-btn w-20 h-20 text-4xl p-0! transition-transform active:scale-90"
+                style={matchWrong === opt ? { outline: "3px solid #ff6a6a", outlineOffset: 2 } : undefined}
+                aria-label="Picture option"
+              >
+                {opt}
+              </button>
             ))}
           </div>
-        </div>
+        </>
       ) : (
         <>
-          <button className="mc-btn mc-btn-blue w-full py-3 mt-4 text-lg" onClick={listen}>
-            <IconSpeaker size={22} /> Listen
-          </button>
-          <p className="mt-3 font-extrabold text-white/85">
-            {status === "retry" ? (
-              <span className="text-[#ffb37a]">So close! Tap the mic and try again.</span>
-            ) : status === "quiet" ? (
-              <span className="text-[#ffb37a]">I didn’t hear that — tap the mic and say it loud!</span>
-            ) : status === "listening" ? (
-              <span className="text-[#7dff8a]">Listening… say “{word}”</span>
-            ) : micBlocked ? (
-              <span className="text-[#ffb37a]">The microphone is off — tap the letters instead!</span>
-            ) : (
-              <>Your turn! Say <span className="text-[#ffd83d]">“{word}”</span></>
-            )}
-          </p>
-          {status === "listening" && partial && (
-            <p className="mt-1 text-[11px] font-bold text-white/50 italic truncate">“{partial}”</p>
-          )}
-          {sr && (
-            <button
-              className={`mc-btn mc-btn-green rounded-full w-20 h-20 mt-3 p-0! ${status === "listening" ? "anim-mic" : ""}`}
-              onClick={status === "listening" ? undefined : startListening}
-              aria-label="Say the word"
-            >
-              <IconMic size={34} />
-            </button>
-          )}
-          {showLetters && (
-            <div className="mt-3">
-              <p className="text-xs font-bold text-white/60 mb-2">Or tap the letters in order:</p>
-              <div className="flex justify-center gap-1.5 flex-wrap">
-                {scrambled.map((l, i) => {
-                  const orderUsed = l.i < taps.length;
-                  return (
-                    <button
-                      key={i}
-                      onClick={() => tapLetter(i)}
-                      className="mc-btn w-10 h-10 p-0! text-lg"
-                      style={{ opacity: orderUsed ? 0.35 : 1 }}
-                      disabled={orderUsed}
-                    >
-                      {l.ch}
-                    </button>
-                  );
-                })}
+          <div className="text-6xl leading-none anim-floaty">{emoji}</div>
+          <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
+            {words.map((w, i) => (
+              <span key={i} className="font-display text-3xl sm:text-4xl text-[#ffd83d] pixel-shadow uppercase tracking-wide">
+                {w}
+              </span>
+            ))}
+          </div>
+
+          {status === "success" ? (
+            <div className="mt-4 anim-pop">
+              <p className="font-display text-2xl text-[#7dff8a] pixel-shadow">Great job!</p>
+              <div className="flex justify-center gap-1 mt-2">
+                {[0, 1, 2].map((i) => (
+                  <IconStar key={i} size={26} className="text-[#ffd83d]" />
+                ))}
               </div>
-              <button className="mt-3 text-[11px] font-bold text-white/50 underline" onClick={() => onResult(true)}>
-                Grown-up here? Tap if they said it
-              </button>
             </div>
-          )}
-          {sr && !showLetters && status === "say" && (
-            <p className="mt-2 text-[11px] font-bold text-white/45">No microphone? Ask a grown-up to help.</p>
+          ) : (
+            <>
+              <button className="mc-btn mc-btn-blue w-full py-3 mt-4 text-lg" onClick={listen}>
+                <IconSpeaker size={22} /> Listen
+              </button>
+              <button className="mc-btn w-full py-2 mt-2 text-sm" disabled={sounding} onClick={soundOut}>
+                🔤 {sounding ? "Sounding it out…" : "Sound it out"}
+              </button>
+              <p className="mt-3 font-extrabold text-white/85">
+                {status === "retry" ? (
+                  <span className="text-[#ffb37a]">So close! Tap the mic and try again.</span>
+                ) : status === "quiet" ? (
+                  <span className="text-[#ffb37a]">I didn’t hear that — tap the mic and say it loud!</span>
+                ) : status === "listening" ? (
+                  <span className="text-[#7dff8a]">Listening… say “{word}”</span>
+                ) : micBlocked ? (
+                  <span className="text-[#ffb37a]">The microphone is off — tap the letters instead!</span>
+                ) : (
+                  <>Your turn! Say <span className="text-[#ffd83d]">“{word}”</span></>
+                )}
+              </p>
+              {status === "listening" && partial && (
+                <p className="mt-1 text-[11px] font-bold text-white/50 italic truncate">“{partial}”</p>
+              )}
+              {sr && (
+                <button
+                  className={`mc-btn mc-btn-green rounded-full w-20 h-20 mt-3 p-0! ${status === "listening" ? "anim-mic" : ""}`}
+                  onClick={status === "listening" ? undefined : startListening}
+                  aria-label="Say the word"
+                >
+                  <IconMic size={34} />
+                </button>
+              )}
+              {showLetters && (
+                <div className="mt-3">
+                  <p className="text-xs font-bold text-white/60 mb-2">Or tap the letters in order:</p>
+                  <div className="flex justify-center gap-1.5 flex-wrap">
+                    {scrambled.map((l, i) => {
+                      const orderUsed = l.i < taps.length;
+                      return (
+                        <button
+                          key={i}
+                          onClick={() => tapLetter(i)}
+                          className="mc-btn w-10 h-10 p-0! text-lg"
+                          style={{ opacity: orderUsed ? 0.35 : 1 }}
+                          disabled={orderUsed}
+                        >
+                          {l.ch}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button className="mt-3 text-[11px] font-bold text-white/50 underline" onClick={() => onResult(true)}>
+                    Grown-up here? Tap if they said it
+                  </button>
+                </div>
+              )}
+              {sr && !showLetters && status === "say" && (
+                <p className="mt-2 text-[11px] font-bold text-white/45">No microphone? Ask a grown-up to help.</p>
+              )}
+            </>
           )}
         </>
       )}
@@ -418,14 +516,23 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
         setHighlight(-1);
         setStatus("say");
       } else setHighlight(i);
-    }, 420);
+    }, 520);
+    // a touch slower than the default word-card rate — a full sentence is a
+    // bigger bite for a five-year-old to follow than a single word
     speak(sentence.s, {
+      rate: 0.72,
       onend: () => {
         if (ivRef.current) window.clearInterval(ivRef.current);
         setHighlight(-1);
         setStatus((s) => (s === "reading" ? "say" : s));
       },
     });
+  };
+
+  const hearWord = (w: string) => {
+    if (status === "reading") return;
+    sfx.pop();
+    speak(w, { rate: 0.72 });
   };
 
   const evaluate = (heardText: string) => {
@@ -477,7 +584,8 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
         {words.map((w, i) => (
           <span
             key={i}
-            className="inline-block mx-1 px-1 transition-all duration-150"
+            onClick={() => hearWord(w)}
+            className="inline-block mx-1 px-1 transition-all duration-150 cursor-pointer"
             style={{
               color: i === highlight ? "#10131a" : "#fff",
               background: i === highlight ? "#ffd83d" : "transparent",
@@ -488,6 +596,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
           </span>
         ))}
       </p>
+      <p className="mt-1 text-[10px] font-bold text-white/40">Tap a word to hear just that one.</p>
       {status === "success" ? (
         <p className="mt-3 font-display text-xl text-[#7dff8a] pixel-shadow anim-pop">Amazing speaking!</p>
       ) : (

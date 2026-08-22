@@ -79,6 +79,11 @@ export const WORDS: VocabWord[] = [
   { w: "eye", emoji: "👁️", level: 1 },
   { w: "nose", emoji: "👃", level: 1 },
   { w: "hair", emoji: "💇", level: 1 },
+  // shapes
+  { w: "circle", emoji: "⭕", level: 1 },
+  { w: "square", emoji: "🔲", level: 1 },
+  { w: "triangle", emoji: "🔺", level: 1 },
+  { w: "heart", emoji: "❤️", level: 1 },
 
   // ---- Level 2 — colors, numbers, actions, describing words ----
   { w: "red", emoji: "🟥", level: 2 },

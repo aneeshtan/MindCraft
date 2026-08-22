@@ -646,14 +646,21 @@ export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, numb
                 <img src={getBlockIcon(r.icon)} alt="" className="w-10 h-10" />
                 <div className="flex-1 min-w-0">
                   <p className="font-display text-[15px] pixel-shadow">{r.name}</p>
-                  <p className="text-[11px] font-bold text-white/60 flex items-center gap-1 flex-wrap">
+                  <div className="mt-1 flex items-center gap-3 flex-wrap">
                     {r.needs.map(([id, n]) => (
-                      <span key={id} className="flex items-center gap-1">
-                        <img src={getBlockIcon(id)} alt="" className="w-5 h-5" /> {n} {BLOCK_NAME[id]} ({inv[id] ?? 0})
-                      </span>
+                      <div key={id} className="flex items-center gap-1.5">
+                        <div className="flex gap-0.5" aria-hidden="true">
+                          {Array.from({ length: n }).map((_, i) => (
+                            <img key={i} src={getBlockIcon(id)} alt="" className="w-4 h-4" />
+                          ))}
+                        </div>
+                        <span className="text-[11px] font-bold text-white/60">
+                          {BLOCK_NAME[id]} ({inv[id] ?? 0} have)
+                        </span>
+                      </div>
                     ))}
-                    <span className="text-[#ffd83d]">→ {r.gives[1]}x</span>
-                  </p>
+                    <span className="text-[11px] font-bold text-[#ffd83d]">→ {r.gives[1]}x</span>
+                  </div>
                 </div>
                 <button
                   className={`mc-btn ${can ? "mc-btn-green" : ""} px-3 py-2 text-sm`}
