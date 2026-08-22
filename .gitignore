@@ -9,3 +9,6 @@ dist/
 # Stale sandbox duplicate of this project (its own git repo) and its archive.
 workspace (2)/
 workspace (2).tar
+
+# Test build output (test/reconnect.test.mjs)
+test/.tmp-dist/

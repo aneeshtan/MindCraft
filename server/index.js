@@ -52,6 +52,26 @@ const MIME = {
 };
 
 function serveStatic(req, res) {
+  const { pathname } = new URL(req.url, "http://localhost");
+
+  // A plain readout for uptime checks and for a grown-up wondering who is on.
+  if (pathname === "/status" || pathname === "/health") {
+    res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(
+      JSON.stringify(
+        {
+          ok: true,
+          worlds: rooms.size,
+          players: [...rooms.values()].reduce((n, r) => n + r.players.size, 0),
+          open: lobbyList(),
+        },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
   if (!fs.existsSync(DIST)) {
     res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
     res.end(
@@ -61,8 +81,7 @@ function serveStatic(req, res) {
     );
     return;
   }
-  const url = new URL(req.url, "http://localhost");
-  let rel = decodeURIComponent(url.pathname);
+  let rel = decodeURIComponent(pathname);
   if (rel.endsWith("/")) rel += "index.html";
   // resolve inside dist/ only — a request may not climb out with ../
   const file = path.join(DIST, path.normalize(rel));
