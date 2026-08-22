@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Engine, type HudData, type DeathStats, type FriendInfo } from "./game/engine";
 import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
-import { initAudio, setMuted as setAudioMuted, isMuted, sfx } from "./game/audio";
+import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
@@ -12,7 +12,10 @@ import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
 import OnboardHints from "./components/OnboardHints";
 import { MultiplayerScreen, FriendsBar } from "./components/Multiplayer";
-import { NetClient, defaultServerUrl, loadServerUrl, saveServerUrl, normalizeServerUrl, type NetStatus, type RoomCard } from "./net/client";
+import {
+  NetClient, configuredServerUrl, defaultServerUrl, loadServerUrl, saveServerUrl, serverCandidates,
+  normalizeServerUrl, type NetStatus, type RoomCard,
+} from "./net/client";
 import { loadIdentity, rerollIdentity, type Identity } from "./net/names";
 import {
   TitleScreen, PauseScreen, DeathScreen, HelpScreen, AwardsScreen, MyWordsScreen, CraftPanel, ParentDashboard,
@@ -71,7 +74,7 @@ export default function App() {
   const [rooms, setRooms] = useState<RoomCard[]>([]);
   const [roomCode, setRoomCode] = useState<string | null>(null);
   const [roomFriends, setRoomFriends] = useState<FriendInfo[]>([]);
-  const [serverUrl, setServerUrl] = useState(() => loadServerUrl() || defaultServerUrl());
+  const [serverUrl, setServerUrl] = useState(() => loadServerUrl() || configuredServerUrl() || defaultServerUrl());
   // true only while opening *our own* saved world, which is the one case where
   // the incoming room is already the world on screen
   const hostingRef = useRef(false);
@@ -242,6 +245,7 @@ export default function App() {
         ];
         const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
         setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
+        speak(pick);
       },
     });
     engineRef.current = eng;
@@ -277,6 +281,8 @@ export default function App() {
       onStatus: (st, detail) => {
         setNetStatus(st);
         setNetDetail(detail ?? "");
+        // show the address that actually answered, not the one we hoped for
+        if (st === "online" && netRef.current?.url) setServerUrl(netRef.current.url);
       },
       onRooms: (r) => setRooms(r),
       onRejoinFailed: (why) => {
@@ -392,17 +398,21 @@ export default function App() {
     const net = netRef.current;
     if (!net) return;
     if (net.status === "online") net.refreshRooms();
-    else {
-      const url = serverUrl || defaultServerUrl();
-      if (url) net.connect(url);
-    }
+    else net.connectAuto(serverCandidates());
   };
 
   const handleNetConnect = (url: string) => {
     const clean = url.trim();
+    setNetDetail("");
+    if (!clean) {
+      // blank means "forget my address and go back to the usual server"
+      saveServerUrl("");
+      setServerUrl(configuredServerUrl() || defaultServerUrl());
+      netRef.current?.connectAuto(serverCandidates());
+      return;
+    }
     saveServerUrl(clean);
     setServerUrl(normalizeServerUrl(clean));
-    setNetDetail("");
     netRef.current?.connect(clean);
   };
 
@@ -844,6 +854,8 @@ export default function App() {
           detail={netDetail}
           rooms={rooms}
           serverUrl={serverUrl}
+          usualServer={configuredServerUrl()}
+          customServer={!!loadServerUrl()}
           currentCode={roomCode}
           onReroll={() => setIdentity((cur) => rerollIdentity(cur))}
           onConnect={handleNetConnect}
@@ -858,7 +870,7 @@ export default function App() {
         />
       )}
 
-      {limitHit && <LimitOverlay onClose={() => setLimitHit(false)} />}
+      {limitHit && <LimitOverlay onUnlocked={() => setLimitHit(false)} />}
       {portrait && touch && <PortraitOverlay />}
 
       {showInstall && (

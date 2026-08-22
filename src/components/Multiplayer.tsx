@@ -15,6 +15,15 @@ function Blob({ color, size = 18 }: { color: string; size?: number }) {
   );
 }
 
+/** "wss://wordcraft.ctrlaltl.com/ws" reads better as "wordcraft.ctrlaltl.com". */
+function prettyHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url.replace(/^wss?:\/\//, "").replace(/\/ws$/, "");
+  }
+}
+
 const STATUS_TEXT: Record<NetStatus, string> = {
   offline: "Not connected",
   connecting: "Looking for the server…",
@@ -35,6 +44,10 @@ interface LobbyProps {
   detail: string;
   rooms: RoomCard[];
   serverUrl: string;
+  /** The server this build belongs to — what everyone gets without doing anything. */
+  usualServer: string;
+  /** True when a grown-up has pinned a different address on this device. */
+  customServer: boolean;
   currentCode: string | null;
   onReroll: () => void;
   onConnect: (url: string) => void;
@@ -45,13 +58,13 @@ interface LobbyProps {
 }
 
 export function MultiplayerScreen(p: LobbyProps) {
-  const [url, setUrl] = useState(p.serverUrl);
+  const [url, setUrl] = useState(p.customServer ? p.serverUrl : "");
   const [code, setCode] = useState("");
-  const [showServer, setShowServer] = useState(p.status === "error" || !p.serverUrl);
+  const [showServer, setShowServer] = useState(p.status === "error" || (!p.serverUrl && !p.usualServer));
   const refreshRef = useRef(p.onRefresh);
   refreshRef.current = p.onRefresh;
 
-  useEffect(() => setUrl(p.serverUrl), [p.serverUrl]);
+  useEffect(() => setUrl(p.customServer ? p.serverUrl : ""), [p.serverUrl, p.customServer]);
   useEffect(() => {
     if (p.status === "error") setShowServer(true);
   }, [p.status]);
@@ -105,6 +118,12 @@ export function MultiplayerScreen(p: LobbyProps) {
           {p.currentCode && (
             <span className="mc-panel px-2.5 py-1.5 text-[12px] font-black text-[#ffd83d]">In world {p.currentCode}</span>
           )}
+          {p.status === "online" && (
+            <span className="text-[11px] font-bold text-white/40 truncate max-w-[46%]">
+              on {prettyHost(p.serverUrl)}
+              {p.customServer ? " (custom)" : ""}
+            </span>
+          )}
           <button className="mc-btn px-2.5 py-1.5 text-[11px] ml-auto" onClick={() => setShowServer((s) => !s)}>
             {showServer ? "Hide server" : "Change server"}
           </button>
@@ -135,10 +154,33 @@ export function MultiplayerScreen(p: LobbyProps) {
                 Connect
               </button>
             </div>
-            <p className="text-[11px] font-bold text-white/45 mt-2">
-              Run <b className="text-white/70">npm run play</b> on the computer — it prints the address to type here.
-              Leave this blank to use the address this page came from.
-            </p>
+            <div className="flex items-center gap-2 mt-2 flex-wrap">
+              <p className="text-[11px] font-bold text-white/45 flex-1 min-w-[200px]">
+                {p.usualServer ? (
+                  <>
+                    Normally there is nothing to do here — this game plays on{" "}
+                    <b className="text-white/70">{prettyHost(p.usualServer)}</b> on its own. Type an address only to use a
+                    different server, like a laptop running <b className="text-white/70">npm run play</b>.
+                  </>
+                ) : (
+                  <>
+                    Run <b className="text-white/70">npm run play</b> on the computer — it prints the address to type here.
+                  </>
+                )}
+              </p>
+              {p.customServer && (
+                <button
+                  className="mc-btn px-2.5 py-1.5 text-[11px]"
+                  onClick={() => {
+                    sfx.click();
+                    setUrl("");
+                    p.onConnect("");
+                  }}
+                >
+                  Use the usual server
+                </button>
+              )}
+            </div>
           </div>
         )}
 

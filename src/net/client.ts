@@ -67,7 +67,43 @@ export interface NetHandlers {
   onHostChange: (id: number, name: string) => void;
 }
 
-const URL_KEY = "wc_net_url";
+const URL_KEY = "wc_net_url";     // a grown-up typed this one; it always wins
+const LAST_KEY = "wc_net_last";   // the address that actually worked last time
+
+/**
+ * The server this build belongs to, baked in by Vite at build time
+ * (`VITE_WC_SERVER`). This is what makes the iPad "just connect": the website
+ * knows its own server, so nobody types an address.
+ */
+export function configuredServerUrl(): string {
+  const raw = (import.meta.env.VITE_WC_SERVER ?? "").trim();
+  return raw ? normalizeServerUrl(raw) : "";
+}
+
+function loadLastWorking(): string {
+  try {
+    return localStorage.getItem(LAST_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Every address worth trying, best first:
+ *   1. one a grown-up typed in, if any — never second-guess that
+ *   2. the address that worked last time
+ *   3. wherever this page came from (so `npm run play` on the laptop works)
+ *   4. the server this build was made for
+ * The client walks the list until a socket opens, then remembers the winner.
+ */
+export function serverCandidates(): string[] {
+  const saved = loadServerUrl().trim();
+  if (saved) return [normalizeServerUrl(saved)];
+  const list = [loadLastWorking(), defaultServerUrl(), configuredServerUrl()]
+    .filter(Boolean)
+    .map((u) => normalizeServerUrl(u));
+  return [...new Set(list)];
+}
 
 const isLocalHost = (host: string): boolean =>
   host === "localhost" ||
@@ -148,6 +184,9 @@ export class NetClient {
   private color = "";
   private retry = 0;
   private retryTimer = 0;
+  private candidates: string[] = [];
+  private candIndex = 0;
+  private probeTimer = 0;
   private wanted = false;   // player asked to be online (vs. we closed on purpose)
   private rejoin: string | null = null;
   private rejoinPending = false;
@@ -160,20 +199,55 @@ export class NetClient {
     this.send({ t: "hello", name, color });
   }
 
+  /** Connect to one specific address — what the "Change server" box does. */
   connect(url: string): void {
-    const target = normalizeServerUrl(url);
-    const warn = mixedContentWarning(target);
-    if (warn) {
-      this.setStatus("error", warn);
+    this.connectAuto([normalizeServerUrl(url)]);
+  }
+
+  /** Try each address in turn and keep the first that answers. */
+  connectAuto(candidates: string[]): void {
+    this.candidates = candidates.filter(Boolean);
+    this.candIndex = 0;
+    this.retry = 0;
+    this.wanted = true;
+    window.clearTimeout(this.retryTimer);
+    if (!this.candidates.length) {
+      this.setStatus("error", "No server address to try. Tap “Change server” and type one.");
       return;
     }
-    this.url = target;
-    this.wanted = true;
     this.open();
+  }
+
+  /** This candidate is not answering — move to the next one. */
+  private nextCandidate(reason: string): boolean {
+    if (this.candIndex + 1 >= this.candidates.length) return false;
+    this.candIndex++;
+    this.setStatus("connecting", reason);
+    this.open();
+    return true;
   }
 
   private open(): void {
     this.closeSocket();
+    window.clearTimeout(this.probeTimer);
+
+    // Skip any candidate the browser would refuse outright (a plain ws://
+    // server from an https:// page), so a bad one never blocks a good one.
+    while (this.candIndex < this.candidates.length) {
+      const warn = mixedContentWarning(this.candidates[this.candIndex]);
+      if (!warn) break;
+      if (this.candIndex + 1 >= this.candidates.length) {
+        this.setStatus("error", warn);
+        return;
+      }
+      this.candIndex++;
+    }
+
+    this.url = this.candidates[this.candIndex] ?? "";
+    if (!this.url) {
+      this.setStatus("error", "Could not reach a Wordcraft server.");
+      return;
+    }
     this.setStatus("connecting");
     let ws: WebSocket;
     try {
@@ -186,6 +260,15 @@ export class NetClient {
 
     ws.onopen = () => {
       this.retry = 0;
+      window.clearTimeout(this.probeTimer);
+      // Remember the winner and try it first next time.
+      try {
+        localStorage.setItem(LAST_KEY, this.url);
+      } catch {
+        /* noop */
+      }
+      this.candidates = [this.url, ...this.candidates.filter((c) => c !== this.url)];
+      this.candIndex = 0;
       this.setStatus("online");
       if (this.name) this.send({ t: "hello", name: this.name, color: this.color });
       if (this.rejoin) {
@@ -200,26 +283,43 @@ export class NetClient {
 
     ws.onclose = () => {
       this.ws = null;
+      window.clearTimeout(this.probeTimer);
       if (!this.wanted) {
         this.setStatus("offline");
         return;
       }
+      // Never got a word out of this address: try the next one straight away.
+      if (this.status === "connecting" && this.nextCandidate("Trying another address…")) return;
       // Keep the room code so a dropped iPad walks straight back into the world.
       this.rejoin = this.code ?? this.rejoin;
       this.setStatus("connecting", "Reconnecting…");
-      this.retry = Math.min(this.retry + 1, 6);
-      const wait = Math.min(8000, 400 * 2 ** this.retry);
-      window.clearTimeout(this.retryTimer);
-      this.retryTimer = window.setTimeout(() => {
-        if (this.wanted) this.open();
-      }, wait);
+      this.scheduleRetry();
     };
 
     ws.onerror = () => {
-      if (this.status === "connecting" && this.retry === 0) {
-        this.setStatus("error", "Could not reach that server. Is it running?");
-      }
+      // onclose always follows, and that is where the fallback lives.
     };
+
+    // A dead address can hang instead of failing; do not wait forever for it.
+    this.probeTimer = window.setTimeout(() => {
+      if (this.ws !== ws || ws.readyState === WebSocket.OPEN) return;
+      this.closeSocket();
+      if (!this.nextCandidate("Trying another address…")) {
+        this.setStatus("error", "Could not reach the Wordcraft server. Is it running?");
+        this.scheduleRetry();
+      }
+    }, 4500);
+  }
+
+  private scheduleRetry(): void {
+    this.retry = Math.min(this.retry + 1, 6);
+    const wait = Math.min(8000, 400 * 2 ** this.retry);
+    window.clearTimeout(this.retryTimer);
+    this.retryTimer = window.setTimeout(() => {
+      if (!this.wanted) return;
+      this.candIndex = 0; // start again from the best address
+      this.open();
+    }, wait);
   }
 
   disconnect(): void {
@@ -228,6 +328,7 @@ export class NetClient {
     this.code = null;
     this.isHost = false;
     window.clearTimeout(this.retryTimer);
+    window.clearTimeout(this.probeTimer);
     this.closeSocket();
     this.setStatus("offline");
   }

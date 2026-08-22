@@ -1588,14 +1588,16 @@ export class Engine {
 
     // ---- world streaming ----
     this.world.stream(this.pos.x, this.pos.z, radius, (key, meshes) => {
+      // rebuilt or unloaded chunks both replace whatever is already in the
+      // scene for this key, so always clear the old meshes first.
+      const old = this.sceneChunks.get(key);
+      if (old) {
+        this.scene.remove(old.opaque);
+        if (old.cutout) this.scene.remove(old.cutout);
+        if (old.water) this.scene.remove(old.water);
+        this.sceneChunks.delete(key);
+      }
       if (!meshes) {
-        const old = this.sceneChunks.get(key);
-        if (old) {
-          this.scene.remove(old.opaque);
-          if (old.cutout) this.scene.remove(old.cutout);
-          if (old.water) this.scene.remove(old.water);
-          this.sceneChunks.delete(key);
-        }
         this.chunkMeshKeys.delete(key);
         return;
       }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DeathStats } from "../game/engine";
 import {
   ACHIEVEMENTS, WORDS, masteryOf, playSecToday, todayKey, type Stats, type Settings, type VocabWord,
@@ -6,6 +6,7 @@ import {
 import { RECIPES, BLOCK_NAME, type Recipe } from "../game/blocks";
 import { getBlockIcon } from "../game/textures";
 import { speak, sfx } from "../game/audio";
+import { ParentPinGate } from "./ParentPin";
 import { SayWordCard } from "./LearnPanel";
 import {
   ACH_ICON, IconBook, IconCheck, IconChest, IconClock, IconFriends, IconGear, IconHammer, IconHeart, IconInstall,
@@ -716,33 +717,8 @@ export function ParentDashboard({
   onReset: () => void;
 }) {
   const [unlocked, setUnlocked] = useState(false);
-  const [gate, setGate] = useState(0);
+  const [changingPin, setChangingPin] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
-  const timer = useRef<number | null>(null);
-
-  const startHold = () => {
-    if (timer.current) return;
-    timer.current = window.setInterval(() => {
-      setGate((g) => {
-        const ng = g + 0.045;
-        if (ng >= 1) {
-          if (timer.current) window.clearInterval(timer.current);
-          timer.current = null;
-          sfx.ding();
-          setUnlocked(true);
-          return 1;
-        }
-        return ng;
-      });
-    }, 90);
-  };
-  const endHold = () => {
-    if (timer.current) {
-      window.clearInterval(timer.current);
-      timer.current = null;
-    }
-    if (!unlocked) setGate(0);
-  };
 
   const key = todayKey();
   const practicedToday = Object.values(stats.profile).filter((p) => p.last === key).length;
@@ -761,24 +737,13 @@ export function ParentDashboard({
   if (!unlocked) {
     return (
       <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 75, background: "rgba(6,8,16,0.82)" }}>
-        <div className="mc-panel p-6 w-full max-w-sm anim-pop text-center">
-          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">Grown-ups Only</h2>
-          <p className="text-xs font-bold text-white/60 mt-1">Hold the button for 3 seconds to open the Parent Dashboard.</p>
-          <div
-            className="mx-auto mt-5 w-32 h-32 rounded-full flex items-center justify-center relative"
-            style={{ background: `conic-gradient(#ffd83d ${gate * 360}deg, #2a2d3a 0deg)`, border: "3px solid #000" }}
-            onPointerDown={startHold}
-            onPointerUp={endHold}
-            onPointerLeave={endHold}
-          >
-            <div className="w-[104px] h-[104px] rounded-full bg-[#181a24] flex items-center justify-center">
-              <IconGear size={38} className="text-white/70" />
-            </div>
-          </div>
-          <p className="mt-3 text-[11px] font-bold text-white/50">{gate > 0 ? "Keep holding…" : "Press and hold"}</p>
-          <button className="mc-btn mt-4 px-4 py-2 text-sm" onClick={onClose}>
-            Back
-          </button>
+        <div className="mc-panel p-6 w-full max-w-sm anim-pop">
+          <ParentPinGate
+            title="Grown-ups Only"
+            reason="Enter your Parent PIN to open Parent Dashboard."
+            onUnlock={() => setUnlocked(true)}
+            onCancel={onClose}
+          />
         </div>
       </div>
     );
@@ -892,6 +857,22 @@ export function ParentDashboard({
           </div>
         </div>
 
+        <div className="mt-3 mc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div>
+            <p className="text-[12px] font-black">Parent PIN</p>
+            <p className="text-[10px] font-bold text-white/50">Guards this dashboard and continuing past the daily limit</p>
+          </div>
+          <button
+            className="mc-btn px-3 py-1.5 text-[11px]"
+            onClick={() => {
+              sfx.click();
+              setChangingPin(true);
+            }}
+          >
+            Change PIN
+          </button>
+        </div>
+
         <div className="mt-3 mc-panel p-3" style={{ background: "rgba(60,20,20,0.55)" }}>
           <p className="text-[12px] font-black text-[#ff9a9a]">Danger zone</p>
           <div className="mt-1.5 flex items-center gap-2">
@@ -917,6 +898,20 @@ export function ParentDashboard({
           ads, chat, accounts, or purchases.
         </p>
       </div>
+
+      {changingPin && (
+        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 76, background: "rgba(6,8,16,0.9)" }}>
+          <div className="mc-panel p-6 w-full max-w-sm anim-pop">
+            <ParentPinGate
+              title="Change Parent PIN"
+              reason=""
+              forceCreate
+              onUnlock={() => setChangingPin(false)}
+              onCancel={() => setChangingPin(false)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -932,31 +927,7 @@ export function PortraitOverlay() {
   );
 }
 
-export function LimitOverlay({ onClose }: { onClose: () => void }) {
-  const [gate, setGate] = useState(0);
-  const timer = useRef<number | null>(null);
-  const start = () => {
-    if (timer.current) return;
-    timer.current = window.setInterval(() => {
-      setGate((g) => {
-        const ng = g + 0.05;
-        if (ng >= 1) {
-          if (timer.current) window.clearInterval(timer.current);
-          timer.current = null;
-          onClose();
-          return 1;
-        }
-        return ng;
-      });
-    }, 100);
-  };
-  const end = () => {
-    if (timer.current) {
-      window.clearInterval(timer.current);
-      timer.current = null;
-    }
-    setGate(0);
-  };
+export function LimitOverlay({ onUnlocked }: { onUnlocked: () => void }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center p-6" style={{ zIndex: 95, background: "rgba(10,12,24,0.94)" }}>
       <div className="mc-panel p-6 w-full max-w-sm text-center anim-pop">
@@ -969,18 +940,9 @@ export function LimitOverlay({ onClose }: { onClose: () => void }) {
         <p className="text-sm font-bold text-white/70 mt-2">
           Your explorer did great today. The blocks will be right here tomorrow — and so will 5 brand-new words!
         </p>
-        <div
-          className="mx-auto mt-5 w-20 h-20 rounded-full flex items-center justify-center"
-          style={{ background: `conic-gradient(#6ee7ff ${gate * 360}deg, #2a2d3a 0deg)`, border: "3px solid #000" }}
-          onPointerDown={start}
-          onPointerUp={end}
-          onPointerLeave={end}
-        >
-          <div className="w-14 h-14 rounded-full bg-[#181a24] flex items-center justify-center">
-            <IconGear size={22} className="text-white/60" />
-          </div>
+        <div className="mt-5">
+          <ParentPinGate title="Continue playing?" reason="Enter your Parent PIN to let play continue today." onUnlock={onUnlocked} />
         </div>
-        <p className="mt-2 text-[10px] font-bold text-white/40">Grown-ups: hold to continue</p>
       </div>
     </div>
   );

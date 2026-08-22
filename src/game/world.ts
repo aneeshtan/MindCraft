@@ -495,10 +495,12 @@ export class World {
     for (const key of sortedMesh) {
       if (budget <= 0) break;
       this.meshQueue.delete(key);
-      if (!this.data.has(key) || this.meshes.has(key)) continue;
+      if (!this.data.has(key)) continue;
       const [cx, cz] = key.split(",").map(Number);
+      const old = this.meshes.get(key);
       const m = this.buildChunk(cx, cz);
       this.meshes.set(key, m);
+      if (old) this.disposeMeshes(old);
       onChunk(key, m);
       budget--;
     }

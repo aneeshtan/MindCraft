@@ -256,7 +256,7 @@ export const DEFAULT_SETTINGS: Settings = {
   zombies: true,
   dayLen: 20,
   tolerance: 0,
-  playLimit: 0,
+  playLimit: 30,
   difficulty: 0,
   quality: 1,
 };
