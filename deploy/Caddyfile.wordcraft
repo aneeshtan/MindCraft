@@ -1,0 +1,11 @@
+# Add this block to your existing Caddyfile (e.g. `sudo nano /etc/caddy/Caddyfile`,
+# or drop it in /etc/caddy/sites/ and `import sites/*` from the main Caddyfile if
+# you already split sites that way). Caddy fetches and renews the TLS cert itself
+# — nothing else to configure for HTTPS.
+#
+# The reverse_proxy line handles WebSocket upgrades automatically; no special
+# /ws block is needed the way plain nginx requires.
+
+wordcraft.ctrlaltl.com {
+	reverse_proxy 127.0.0.1:8787
+}

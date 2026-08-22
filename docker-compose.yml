@@ -1,0 +1,13 @@
+# Runs the game + multiplayer server behind Caddy.
+# Caddy handles TLS/HTTPS separately (see deploy/Caddyfile) and proxies to
+# this container's port 8787. This file only needs `docker compose up -d`.
+services:
+  wordcraft:
+    build: .
+    image: wordcraft:latest
+    container_name: wordcraft
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8787:8787" # bound to localhost — only Caddy reaches it
+    environment:
+      - PORT=8787
