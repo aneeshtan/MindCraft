@@ -3,14 +3,15 @@ import type { DeathStats } from "../game/engine";
 import {
   ACHIEVEMENTS, WORDS, masteryOf, playSecToday, todayKey, type Stats, type Settings, type VocabWord,
 } from "../game/words";
-import { RECIPES, BLOCK_NAME, type Recipe } from "../game/blocks";
+import { RECIPES, TRADES, BLOCK_NAME, type Recipe, type Trade } from "../game/blocks";
 import { getBlockIcon } from "../game/textures";
 import { speak, sfx } from "../game/audio";
 import { ParentPinGate } from "./ParentPin";
 import { SayWordCard } from "./LearnPanel";
 import {
-  ACH_ICON, IconBook, IconCheck, IconChest, IconClock, IconFriends, IconGear, IconHammer, IconHeart, IconInstall,
-  IconLeaf, IconMic, IconPlay, IconRotate, IconShield, IconSound, IconSpeaker, IconStar, IconTrophy, IconX,
+  ACH_ICON, IconBook, IconCheck, IconChest, IconClock, IconFriends, IconGamepad, IconGear, IconHammer, IconHeart,
+  IconInstall, IconLeaf, IconMic, IconPlay, IconRotate, IconShield, IconSound, IconSpeaker, IconStar, IconTrophy,
+  IconX,
 } from "./icons";
 
 export interface ToastData {
@@ -26,7 +27,7 @@ export function Toasts({ items }: { items: ToastData[] }) {
       {items.map((t) => (
         <div
           key={t.id}
-          className="anim-toast mc-panel px-3.5 py-2.5 w-64"
+          className="anim-toast wc-panel px-3.5 py-2.5 w-64"
           style={{
             background: t.kind === "award" ? "rgba(74,60,10,0.94)" : t.kind === "warn" ? "rgba(90,26,26,0.94)" : "rgba(16,18,26,0.94)",
             borderColor: t.kind === "award" ? "#ffd83d" : "#000",
@@ -95,6 +96,7 @@ interface TitleProps {
   onMultiplayer: () => void;
   onWords: () => void;
   onAwards: () => void;
+  onGames: () => void;
   onHelp: () => void;
   onParents: () => void;
   onInstall: () => void;
@@ -198,7 +200,7 @@ export function TitleScreen(p: TitleProps) {
         <div className="hidden md:flex flex-col items-center anim-fade-up" style={{ animationDelay: "0.2s" }}>
           <div className="relative">
             <GrassCubeMascot />
-            <span className="absolute -left-16 top-0 mc-panel speech-tail px-2.5 py-1 font-display text-[12px] text-[#7dff8a] pixel-shadow anim-bubble">
+            <span className="absolute -left-16 top-0 wc-panel speech-tail px-2.5 py-1 font-display text-[12px] text-[#7dff8a] pixel-shadow anim-bubble">
               Hi!
             </span>
           </div>
@@ -208,11 +210,11 @@ export function TitleScreen(p: TitleProps) {
       <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-4">
         {/* left: main menu */}
         <div className="flex flex-col gap-2 max-w-xs anim-fade-up" style={{ animationDelay: "0.08s" }}>
-          <button className="mc-btn mc-btn-green menu-lift py-4 text-xl sm:text-2xl" onClick={p.onPlay}>
+          <button className="wc-btn wc-btn-green menu-lift py-4 text-xl sm:text-2xl" onClick={p.onPlay}>
             <IconPlay size={24} /> {p.hasSave ? "Continue World" : "Start Adventure"}
           </button>
           <button
-            className={`mc-btn menu-lift py-2.5 text-sm ${confirmNew ? "mc-btn-red" : ""}`}
+            className={`wc-btn menu-lift py-2.5 text-sm ${confirmNew ? "wc-btn-red" : ""}`}
             onClick={() => {
               sfx.click();
               if (confirmNew) {
@@ -224,25 +226,28 @@ export function TitleScreen(p: TitleProps) {
           >
             {confirmNew ? "Tap again to start a NEW world" : "New World"}
           </button>
-          <button className="mc-btn menu-lift py-3 text-base" style={{ borderColor: "#6ee7ff" }} onClick={p.onMultiplayer}>
+          <button className="wc-btn menu-lift py-3 text-base" style={{ borderColor: "#6ee7ff" }} onClick={p.onMultiplayer}>
             <IconFriends size={19} /> Play with a Friend
           </button>
           <div className="flex gap-2">
-            <button className="mc-btn mc-btn-blue menu-lift flex-1 py-2.5 text-sm" onClick={p.onWords}>
+            <button className="wc-btn wc-btn-blue menu-lift flex-1 py-2.5 text-sm" onClick={p.onWords}>
               <IconBook size={17} /> My Words
             </button>
-            <button className="mc-btn menu-lift flex-1 py-2.5 text-sm" onClick={p.onAwards}>
+            <button className="wc-btn menu-lift flex-1 py-2.5 text-sm" onClick={p.onAwards}>
               <IconTrophy size={17} /> Awards
             </button>
           </div>
-          <button className="mc-btn menu-lift py-2.5 text-sm" onClick={p.onHelp}>
+          <button className="wc-btn menu-lift py-2.5 text-sm" style={{ borderColor: "#7dff8a" }} onClick={p.onGames}>
+            <IconGamepad size={17} /> Play &amp; Learn Games
+          </button>
+          <button className="wc-btn menu-lift py-2.5 text-sm" onClick={p.onHelp}>
             How to Play
           </button>
         </div>
 
         {/* right: today + grown-ups */}
         <div className="flex flex-col gap-2 items-stretch sm:items-end anim-fade-up" style={{ animationDelay: "0.16s" }}>
-          <div className="mc-panel px-4 py-3 w-full sm:w-72" style={{ background: "rgba(12,14,22,0.88)" }}>
+          <div className="wc-panel px-4 py-3 w-full sm:w-72" style={{ background: "rgba(12,14,22,0.88)" }}>
             <p className="font-display text-sm text-[#ffd83d] pixel-shadow flex items-center gap-2">
               <IconStar size={15} /> Today's Word Adventure
             </p>
@@ -256,21 +261,21 @@ export function TitleScreen(p: TitleProps) {
               {p.wordsDone >= p.wordsTotal && p.wordsTotal > 0 ? "All done! Amazing!" : "Find words in the world or tap My Words."}
             </p>
           </div>
-          <div className="mc-panel px-3 py-2 flex items-center gap-3 text-[11px] font-extrabold text-white/75" style={{ background: "rgba(12,14,22,0.88)" }}>
+          <div className="wc-panel px-3 py-2 flex items-center gap-3 text-[11px] font-extrabold text-white/75" style={{ background: "rgba(12,14,22,0.88)" }}>
             <span className="flex items-center gap-1"><IconLeaf size={14} className="text-[#7dff8a]" /> {p.stats.learned.length} words</span>
             <span className="flex items-center gap-1"><IconTrophy size={14} className="text-[#ffd83d]" /> {p.stats.unlocked.length} awards</span>
             <span className="flex items-center gap-1"><IconClock size={14} className="text-[#6ee7ff]" /> {p.stats.days.length} days</span>
           </div>
           <div className="flex gap-2">
-            <button className="mc-btn px-3 py-2 text-[11px]" onClick={p.onParents}>
+            <button className="wc-btn px-3 py-2 text-[11px]" onClick={p.onParents}>
               <IconGear size={14} /> Parents
             </button>
             {p.canInstall && (
-              <button className="mc-btn mc-btn-blue px-3 py-2 text-[11px]" onClick={p.onInstall}>
+              <button className="wc-btn wc-btn-blue px-3 py-2 text-[11px]" onClick={p.onInstall}>
                 <IconInstall size={14} /> Install
               </button>
             )}
-            <button className="mc-btn px-3 py-2" onClick={p.onToggleMute} aria-label="Toggle sound">
+            <button className="wc-btn px-3 py-2" onClick={p.onToggleMute} aria-label="Toggle sound">
               <IconSound size={15} muted={p.muted} />
             </button>
           </div>
@@ -290,6 +295,7 @@ interface PauseProps {
   onWords: () => void;
   onAwards: () => void;
   onCraft: () => void;
+  onGames: () => void;
   onHelp: () => void;
   onQuit: () => void;
   muted: boolean;
@@ -299,13 +305,13 @@ interface PauseProps {
 export function PauseScreen(p: PauseProps) {
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 50, background: "rgba(6,8,16,0.72)" }}>
-      <div className="mc-panel p-6 w-full max-w-sm anim-pop">
+      <div className="wc-panel p-6 w-full max-w-sm anim-pop">
         <h2 className="font-display text-3xl text-[#ffd83d] pixel-shadow">Game Paused</h2>
         <p className="text-[11px] font-bold text-white/50 mt-1">
           {p.roomCode ? "Friends keep playing while you are here." : "Your world saves automatically."}
         </p>
         {p.roomCode && (
-          <div className="mc-panel mt-3 px-3 py-2.5 flex items-center gap-2" style={{ background: "rgba(12,14,22,0.9)", borderColor: "#6ee7ff" }}>
+          <div className="wc-panel mt-3 px-3 py-2.5 flex items-center gap-2" style={{ background: "rgba(12,14,22,0.9)", borderColor: "#6ee7ff" }}>
             <IconFriends size={18} className="text-[#6ee7ff]" />
             <div className="min-w-0 flex-1">
               <p className="font-display text-[13px] text-white pixel-shadow">
@@ -315,34 +321,37 @@ export function PauseScreen(p: PauseProps) {
                 {p.friends === 0 ? "Read the code out loud to invite someone" : `${p.friends} friend${p.friends === 1 ? "" : "s"} with you`}
               </p>
             </div>
-            <button className="mc-btn px-2.5 py-2 text-[11px] shrink-0" onClick={p.onLeaveRoom}>
+            <button className="wc-btn px-2.5 py-2 text-[11px] shrink-0" onClick={p.onLeaveRoom}>
               Leave
             </button>
           </div>
         )}
         <div className="mt-4 flex flex-col gap-2">
-          <button className="mc-btn mc-btn-green py-3 text-lg" onClick={p.onResume}>
+          <button className="wc-btn wc-btn-green py-3 text-lg" onClick={p.onResume}>
             <IconPlay size={20} /> Keep Playing
           </button>
-          <button className="mc-btn mc-btn-blue py-2.5" onClick={p.onWords}>
+          <button className="wc-btn wc-btn-blue py-2.5" onClick={p.onWords}>
             <IconBook size={18} /> Word Quest
           </button>
           <div className="flex gap-2">
-            <button className="mc-btn flex-1 py-2.5 text-sm" onClick={p.onAwards}>
+            <button className="wc-btn flex-1 py-2.5 text-sm" onClick={p.onAwards}>
               <IconTrophy size={16} /> Awards
             </button>
-            <button className="mc-btn flex-1 py-2.5 text-sm" onClick={p.onCraft}>
+            <button className="wc-btn flex-1 py-2.5 text-sm" onClick={p.onCraft}>
               <IconHammer size={16} /> Craft
             </button>
           </div>
-          <button className="mc-btn py-2.5 text-sm" onClick={p.onHelp}>
+          <button className="wc-btn py-2.5 text-sm" style={{ borderColor: "#7dff8a" }} onClick={p.onGames}>
+            <IconGamepad size={16} /> Play &amp; Learn Games
+          </button>
+          <button className="wc-btn py-2.5 text-sm" onClick={p.onHelp}>
             How to Play
           </button>
           <div className="flex gap-2">
-            <button className="mc-btn flex-1 py-2.5 text-sm" onClick={p.onToggleMute}>
+            <button className="wc-btn flex-1 py-2.5 text-sm" onClick={p.onToggleMute}>
               <IconSound size={16} muted={p.muted} /> {p.muted ? "Sound Off" : "Sound On"}
             </button>
-            <button className="mc-btn mc-btn-red flex-1 py-2.5 text-sm" onClick={p.onQuit}>
+            <button className="wc-btn wc-btn-red flex-1 py-2.5 text-sm" onClick={p.onQuit}>
               Save & Menu
             </button>
           </div>
@@ -362,22 +371,22 @@ export function DeathScreen({ stats, onRespawn, onQuit }: { stats: DeathStats; o
   ];
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 70, background: "rgba(60,8,8,0.55)" }}>
-      <div className="mc-panel p-6 w-full max-w-sm anim-pop text-center">
+      <div className="wc-panel p-6 w-full max-w-sm anim-pop text-center">
         <h2 className="font-display text-3xl text-[#ff8a8a] pixel-shadow">Oh no, you poofed!</h2>
         <p className="text-sm font-bold text-white/75 mt-1">No worries — every explorer respawns!</p>
         <div className="mt-4 grid grid-cols-2 gap-2 text-left">
           {rows.map(([k, v]) => (
-            <div key={k} className="mc-panel px-3 py-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+            <div key={k} className="wc-panel px-3 py-2" style={{ background: "rgba(26,28,38,0.9)" }}>
               <p className="text-[10px] font-black text-white/50 uppercase tracking-wider">{k}</p>
               <p className="font-display text-lg text-[#ffd83d] pixel-shadow">{v}</p>
             </div>
           ))}
         </div>
         <div className="mt-5 flex flex-col gap-2">
-          <button className="mc-btn mc-btn-green py-3 text-lg" onClick={onRespawn}>
+          <button className="wc-btn wc-btn-green py-3 text-lg" onClick={onRespawn}>
             <IconHeart size={20} /> Respawn
           </button>
-          <button className="mc-btn py-2.5 text-sm" onClick={onQuit}>
+          <button className="wc-btn py-2.5 text-sm" onClick={onQuit}>
             Back to Menu
           </button>
         </div>
@@ -396,10 +405,10 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
   );
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="mc-panel p-5 w-full max-w-lg anim-pop max-h-[92vh] overflow-y-auto">
+      <div className="wc-panel p-5 w-full max-w-lg anim-pop max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">How to Play</h2>
-          <button className="mc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
+          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
             <IconX size={15} />
           </button>
         </div>
@@ -454,16 +463,68 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
   );
 }
 
+// ---------------- STICKER BOOK ----------------
+const STICKER_CATEGORIES: { name: string; words: string[] }[] = [
+  { name: "Animals", words: ["dog", "cat", "fish", "bird", "cow", "duck", "frog", "bee", "bear", "horse", "mouse", "bunny", "pig", "sheep", "chicken"] },
+  { name: "Nature", words: ["tree", "sun", "moon", "water", "rock", "flower", "sand", "grass", "star", "sky", "cloud", "rain", "snow", "wood", "leaf", "dirt", "cave"] },
+  { name: "Food", words: ["apple", "cake", "milk", "egg", "bread", "banana", "corn", "soup"] },
+  { name: "Home & Things", words: ["house", "bed", "door", "cup", "book", "ball", "hat", "shoe", "sock", "key", "chair", "spoon", "clock", "box", "lamp"] },
+  { name: "Getting Around", words: ["car", "bus", "boat", "train", "plane"] },
+  { name: "Colors", words: ["red", "blue", "green", "yellow", "orange", "purple", "pink", "brown", "black", "white"] },
+  { name: "Numbers", words: ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"] },
+  { name: "Shapes", words: ["circle", "square", "triangle", "heart"] },
+];
+
+function StickerBook({ stats }: { stats: Stats }) {
+  const total = STICKER_CATEGORIES.reduce((n, c) => n + c.words.length, 0);
+  const found = STICKER_CATEGORIES.reduce((n, c) => n + c.words.filter((w) => stats.learned.includes(w)).length, 0);
+  return (
+    <div className="mt-3">
+      <div className="wc-panel px-3 py-2 flex items-center gap-2" style={{ background: "rgba(26,28,40,0.9)" }}>
+        <IconStar size={16} className="text-[#ffd83d]" />
+        <span className="font-display text-sm pixel-shadow">{found}/{total} stickers found</span>
+      </div>
+      {STICKER_CATEGORIES.map((cat) => {
+        const catFound = cat.words.filter((w) => stats.learned.includes(w)).length;
+        return (
+          <div key={cat.name} className="mt-4">
+            <p className="font-display text-sm text-[#6ee7ff] pixel-shadow flex items-baseline gap-2">
+              {cat.name} <span className="text-[11px] text-white/50 font-bold">{catFound}/{cat.words.length}</span>
+            </p>
+            <div className="mt-2 grid grid-cols-4 sm:grid-cols-6 gap-2">
+              {cat.words.map((w) => {
+                const word = WORDS.find((x) => x.w === w);
+                const got = stats.learned.includes(w);
+                return (
+                  <div
+                    key={w}
+                    className="wc-panel aspect-square flex flex-col items-center justify-center gap-0.5 p-1"
+                    style={{ background: got ? "rgba(74,60,10,0.85)" : "rgba(20,22,30,0.85)", opacity: got ? 1 : 0.6 }}
+                  >
+                    <div className="text-2xl">{got ? word?.emoji : "❔"}</div>
+                    {got && <div className="text-[9px] font-black uppercase pixel-shadow truncate w-full text-center">{w}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // ---------------- AWARDS ----------------
 export function AwardsScreen({ stats, onClose }: { stats: Stats; onClose: () => void }) {
+  const [tab, setTab] = useState<"awards" | "stickers">("awards");
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="mc-panel p-5 w-full max-w-2xl anim-pop max-h-[92vh] overflow-y-auto">
+      <div className="wc-panel p-5 w-full max-w-2xl anim-pop max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
             <IconTrophy size={24} /> Awards
           </h2>
-          <button className="mc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
+          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
             <IconX size={15} />
           </button>
         </div>
@@ -473,6 +534,15 @@ export function AwardsScreen({ stats, onClose }: { stats: Stats; onClose: () => 
           <span className="flex items-center gap-1"><IconSpeaker size={14} className="text-[#ff8ab0]" /> {stats.sentences} sentences</span>
           <span className="flex items-center gap-1"><IconClock size={14} className="text-[#ffd83d]" /> {stats.days.length} days</span>
         </div>
+        <div className="mt-3 flex gap-2">
+          <button onClick={() => { sfx.click(); setTab("awards"); }} className={`wc-btn px-3 py-1.5 text-xs ${tab === "awards" ? "wc-btn-blue" : ""}`}>
+            <IconTrophy size={14} /> Badges
+          </button>
+          <button onClick={() => { sfx.click(); setTab("stickers"); }} className={`wc-btn px-3 py-1.5 text-xs ${tab === "stickers" ? "wc-btn-blue" : ""}`}>
+            <IconStar size={14} /> Sticker Book
+          </button>
+        </div>
+        {tab === "stickers" ? <StickerBook stats={stats} /> : (
         <div className="mt-4 grid sm:grid-cols-2 gap-2.5">
           {ACHIEVEMENTS.map((a) => {
             const got = stats.unlocked.includes(a.id);
@@ -480,7 +550,7 @@ export function AwardsScreen({ stats, onClose }: { stats: Stats; onClose: () => 
             return (
               <div
                 key={a.id}
-                className="mc-panel p-3 flex items-center gap-3"
+                className="wc-panel p-3 flex items-center gap-3"
                 style={{
                   background: got ? "rgba(74,60,10,0.85)" : "rgba(24,26,36,0.85)",
                   borderColor: got ? "#ffd83d" : "#000",
@@ -507,6 +577,7 @@ export function AwardsScreen({ stats, onClose }: { stats: Stats; onClose: () => 
             );
           })}
         </div>
+        )}
       </div>
     </div>
   );
@@ -553,12 +624,12 @@ export function MyWordsScreen({
           onClose={() => setActive(null)}
         />
       ) : (
-        <div className="mc-panel p-5 w-full max-w-xl anim-pop max-h-[92vh] overflow-y-auto">
+        <div className="wc-panel p-5 w-full max-w-xl anim-pop max-h-[92vh] overflow-y-auto">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
               <IconLeaf size={22} className="text-[#7dff8a]" /> My Words
             </h2>
-            <button className="mc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
+            <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
               <IconX size={15} />
             </button>
           </div>
@@ -567,12 +638,12 @@ export function MyWordsScreen({
           </p>
           <div className="mt-3 flex gap-2 items-center flex-wrap">
             {(["all", "learning", "mastered"] as const).map((t) => (
-              <button key={t} onClick={() => { sfx.click(); setTab(t); }} className={`mc-btn px-3 py-1.5 text-xs capitalize ${tab === t ? "mc-btn-blue" : ""}`}>
+              <button key={t} onClick={() => { sfx.click(); setTab(t); }} className={`wc-btn px-3 py-1.5 text-xs capitalize ${tab === t ? "wc-btn-blue" : ""}`}>
                 {t}
               </button>
             ))}
             {trickiest && (
-              <button className="mc-btn mc-btn-green px-3 py-1.5 text-xs ml-auto" onClick={() => { sfx.click(); setActive(trickiest); }}>
+              <button className="wc-btn wc-btn-green px-3 py-1.5 text-xs ml-auto" onClick={() => { sfx.click(); setActive(trickiest); }}>
                 <IconMic size={13} /> Practice a tricky one
               </button>
             )}
@@ -588,7 +659,7 @@ export function MyWordsScreen({
                 return (
                   <button
                     key={w.w}
-                    className="mc-panel p-2.5 text-center hover:scale-[1.03] transition-transform"
+                    className="wc-panel p-2.5 text-center hover:scale-[1.03] transition-transform"
                     style={{ background: m === 3 ? "rgba(74,60,10,0.8)" : "rgba(26,28,40,0.9)" }}
                     onClick={() => {
                       sfx.click();
@@ -626,15 +697,27 @@ export function MyWordsScreen({
 }
 
 // ---------------- CRAFTING ----------------
-export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, number>; onClose: () => void; onCraft: (r: Recipe) => boolean }) {
+const WORD_CRAFTS = WORDS.filter((w) => w.craftBlock !== undefined);
+
+export function CraftPanel({
+  inv, tolerance, profile, onClose, onCraft, onWordCraft,
+}: {
+  inv: Record<number, number>;
+  tolerance: number;
+  profile: Stats["profile"];
+  onClose: () => void;
+  onCraft: (r: Recipe) => boolean;
+  onWordCraft: (w: VocabWord) => void;
+}) {
+  const [saying, setSaying] = useState<VocabWord | null>(null);
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="mc-panel p-5 w-full max-w-md anim-pop">
+      <div className="wc-panel p-5 w-full max-w-md anim-pop max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
             <IconHammer size={22} /> Make Things
           </h2>
-          <button className="mc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
+          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
             <IconX size={15} />
           </button>
         </div>
@@ -642,7 +725,7 @@ export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, numb
           {RECIPES.map((r) => {
             const can = r.needs.every(([id, n]) => (inv[id] ?? 0) >= n);
             return (
-              <div key={r.name} className="mc-panel p-3 flex items-center gap-3" style={{ background: "rgba(26,28,40,0.9)" }}>
+              <div key={r.name} className="wc-panel p-3 flex items-center gap-3" style={{ background: "rgba(26,28,40,0.9)" }}>
                 <img src={getBlockIcon(r.icon)} alt="" className="w-10 h-10" />
                 <div className="flex-1 min-w-0">
                   <p className="font-display text-[15px] pixel-shadow">{r.name}</p>
@@ -663,7 +746,7 @@ export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, numb
                   </div>
                 </div>
                 <button
-                  className={`mc-btn ${can ? "mc-btn-green" : ""} px-3 py-2 text-sm`}
+                  className={`wc-btn ${can ? "wc-btn-green" : ""} px-3 py-2 text-sm`}
                   disabled={!can}
                   onClick={() => onCraft(r)}
                 >
@@ -674,6 +757,109 @@ export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, numb
           })}
         </div>
         <p className="mt-3 text-[11px] font-bold text-white/50">Mine blocks in the world to collect ingredients!</p>
+
+        <h3 className="mt-5 font-display text-lg text-[#6ee7ff] pixel-shadow flex items-center gap-2">
+          <IconMic size={17} /> Say It, Craft It!
+        </h3>
+        <p className="text-[11px] font-bold text-white/50">
+          Say a word out loud to make its block appear! Once you have mastered a word, just tap it.
+        </p>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {WORD_CRAFTS.map((w) => {
+            const mastered = masteryOf(profile[w.w]) === 3;
+            return (
+              <button
+                key={w.w}
+                className="wc-btn px-2.5 py-2 text-sm flex items-center gap-1.5"
+                onClick={() => {
+                  if (mastered) {
+                    sfx.ding();
+                    onWordCraft(w);
+                  } else {
+                    sfx.click();
+                    setSaying(w);
+                  }
+                }}
+              >
+                <span className="text-lg leading-none">{w.emoji}</span> {w.w}
+                {mastered && <IconStar size={13} className="text-[#ffd83d]" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {saying && (
+        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 66, background: "rgba(6,8,16,0.7)" }}>
+          <div className="w-full max-w-md">
+            <SayWordCard
+              word={saying.w}
+              emoji={saying.emoji}
+              tolerance={tolerance}
+              title="Say it to craft it!"
+              onResult={(ok) => {
+                if (ok) onWordCraft(saying);
+                setSaying(null);
+              }}
+              onClose={() => {
+                sfx.click();
+                setSaying(null);
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------- TRADER SHOP ----------------
+export function TradePanel({
+  inv, onClose, onTrade,
+}: {
+  inv: Record<number, number>;
+  onClose: () => void;
+  onTrade: (t: Trade) => boolean;
+}) {
+  return (
+    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
+      <div className="wc-panel p-5 w-full max-w-md anim-pop max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between">
+          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
+            <IconFriends size={22} /> Trader's Shop
+          </h2>
+          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
+            <IconX size={15} />
+          </button>
+        </div>
+        <p className="mt-1 text-[11px] font-bold text-white/50">Farm and craft treats to trade for rare treasures!</p>
+        <div className="mt-4 flex flex-col gap-2.5">
+          {TRADES.map((t) => {
+            const [giveId, giveN] = t.give;
+            const [getId, getN] = t.get;
+            const can = (inv[giveId] ?? 0) >= giveN;
+            return (
+              <div key={t.name} className="wc-panel p-3 flex items-center gap-3" style={{ background: "rgba(26,28,40,0.9)" }}>
+                <img src={getBlockIcon(giveId)} alt="" className="w-10 h-10" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-display text-[15px] pixel-shadow">{t.name}</p>
+                  <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] font-bold text-white/60">
+                    <span>{giveN}x {BLOCK_NAME[giveId]} ({inv[giveId] ?? 0} have)</span>
+                    <span className="text-[#ffd83d]">→ {getN}x {BLOCK_NAME[getId]}</span>
+                  </div>
+                </div>
+                <img src={getBlockIcon(getId)} alt="" className="w-10 h-10" />
+                <button
+                  className={`wc-btn ${can ? "wc-btn-green" : ""} px-3 py-2 text-sm`}
+                  disabled={!can}
+                  onClick={() => onTrade(t)}
+                >
+                  Trade
+                </button>
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
@@ -700,7 +886,7 @@ function Sel<T extends string | number>({ value, options, onChange }: { value: T
   return (
     <div className="flex gap-1 flex-wrap">
       {options.map(([v, label]) => (
-        <button key={String(v)} onClick={() => onChange(v)} className={`mc-btn px-2.5 py-1 text-[11px] ${v === value ? "mc-btn-blue" : ""}`}>
+        <button key={String(v)} onClick={() => onChange(v)} className={`wc-btn px-2.5 py-1 text-[11px] ${v === value ? "wc-btn-blue" : ""}`}>
           {label}
         </button>
       ))}
@@ -744,7 +930,7 @@ export function ParentDashboard({
   if (!unlocked) {
     return (
       <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 75, background: "rgba(6,8,16,0.82)" }}>
-        <div className="mc-panel p-6 w-full max-w-sm anim-pop">
+        <div className="wc-panel p-6 w-full max-w-sm anim-pop">
           <ParentPinGate
             title="Grown-ups Only"
             reason="Enter your Parent PIN to open Parent Dashboard."
@@ -758,12 +944,12 @@ export function ParentDashboard({
 
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 75, background: "rgba(6,8,16,0.82)" }}>
-      <div className="mc-panel p-5 w-full max-w-2xl anim-pop max-h-[92vh] overflow-y-auto">
+      <div className="wc-panel p-5 w-full max-w-2xl anim-pop max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
             <IconGear size={22} /> Parent Dashboard
           </h2>
-          <button className="mc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
+          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
             <IconX size={15} />
           </button>
         </div>
@@ -775,14 +961,14 @@ export function ParentDashboard({
             ["Sentences said", `${stats.sentences}`],
             ["Play time today", fmtTime(playSecToday(stats))],
           ].map(([k, v]) => (
-            <div key={k} className="mc-panel px-3 py-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+            <div key={k} className="wc-panel px-3 py-2" style={{ background: "rgba(26,28,38,0.9)" }}>
               <p className="text-[9px] font-black text-white/50 uppercase tracking-wider">{k}</p>
               <p className="font-display text-lg text-[#ffd83d] pixel-shadow">{v}</p>
             </div>
           ))}
         </div>
 
-        <div className="mt-3 mc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
+        <div className="mt-3 wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
           <p className="font-display text-sm text-[#6ee7ff] pixel-shadow">Vocabulary</p>
           <p className="text-[12px] font-bold text-white/75 mt-1">
             Learning: <b className="text-[#ffb347]">{learning}</b> • Mastered: <b className="text-[#7dff8a]">{mastered}</b> • Needs
@@ -795,7 +981,7 @@ export function ParentDashboard({
               return (
                 <button
                   key={w}
-                  className="mc-btn px-2 py-1 text-[11px]"
+                  className="wc-btn px-2 py-1 text-[11px]"
                   style={{ opacity: 0.55 + m * 0.15 }}
                   onClick={() => {
                     sfx.pop();
@@ -811,51 +997,51 @@ export function ParentDashboard({
         </div>
 
         <div className="mt-3 grid sm:grid-cols-2 gap-2.5">
-          <div className="mc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
             <div>
               <p className="text-[12px] font-black flex items-center gap-1.5"><IconShield size={15} className="text-[#6ee7a0]" /> Friendly Mode</p>
               <p className="text-[10px] font-bold text-white/50">Creatures cannot hurt the player</p>
             </div>
             <Toggle on={s.friendly} onClick={() => set({ friendly: !s.friendly })} />
           </div>
-          <div className="mc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
             <div>
               <p className="text-[12px] font-black">Night zombies</p>
               <p className="text-[10px] font-bold text-white/50">Silly visitors after sunset</p>
             </div>
             <Toggle on={s.zombies} onClick={() => set({ zombies: !s.zombies })} />
           </div>
-          <div className="mc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
             <p className="text-[12px] font-black flex items-center gap-1.5"><IconClock size={14} className="text-[#6ee7ff]" /> Day length</p>
             <div className="mt-1.5">
               <Sel value={s.dayLen} options={[[10, "10 min"], [20, "20 min"], [30, "30 min"]]} onChange={(v) => set({ dayLen: v })} />
             </div>
           </div>
-          <div className="mc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
             <p className="text-[12px] font-black">Word difficulty</p>
             <div className="mt-1.5">
               <Sel value={s.difficulty} options={[[0, "Auto"], [1, "1"], [2, "2"], [3, "3"]]} onChange={(v) => set({ difficulty: v })} />
             </div>
           </div>
-          <div className="mc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
             <p className="text-[12px] font-black">Daily play limit</p>
             <div className="mt-1.5">
               <Sel value={s.playLimit} options={[[0, "Off"], [15, "15m"], [30, "30m"], [45, "45m"], [60, "1h"]]} onChange={(v) => set({ playLimit: v })} />
             </div>
           </div>
-          <div className="mc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
             <p className="text-[12px] font-black flex items-center gap-1.5"><IconMic size={14} className="text-[#7dff8a]" /> Speech tolerance</p>
             <div className="mt-1.5">
               <Sel value={s.tolerance} options={[[0, "Generous"], [1, "Normal"], [2, "Strict"]]} onChange={(v) => set({ tolerance: v })} />
             </div>
           </div>
-          <div className="mc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
             <p className="text-[12px] font-black">Graphics (older iPads)</p>
             <div className="mt-1.5">
               <Sel value={s.quality} options={[[0, "Low"], [1, "Med"], [2, "High"]]} onChange={(v) => set({ quality: v })} />
             </div>
           </div>
-          <div className="mc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+          <div className="wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
             <div>
               <p className="text-[12px] font-black flex items-center gap-1.5"><IconSound size={14} muted={muted} /> Sound</p>
               <p className="text-[10px] font-bold text-white/50">Music-free effects & voices</p>
@@ -864,13 +1050,13 @@ export function ParentDashboard({
           </div>
         </div>
 
-        <div className="mt-3 mc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
+        <div className="mt-3 wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
           <div>
             <p className="text-[12px] font-black">Parent PIN</p>
             <p className="text-[10px] font-bold text-white/50">Guards this dashboard and continuing past the daily limit</p>
           </div>
           <button
-            className="mc-btn px-3 py-1.5 text-[11px]"
+            className="wc-btn px-3 py-1.5 text-[11px]"
             onClick={() => {
               sfx.click();
               setChangingPin(true);
@@ -880,11 +1066,11 @@ export function ParentDashboard({
           </button>
         </div>
 
-        <div className="mt-3 mc-panel p-3" style={{ background: "rgba(60,20,20,0.55)" }}>
+        <div className="mt-3 wc-panel p-3" style={{ background: "rgba(60,20,20,0.55)" }}>
           <p className="text-[12px] font-black text-[#ff9a9a]">Danger zone</p>
           <div className="mt-1.5 flex items-center gap-2">
             <button
-              className={`mc-btn ${confirmReset ? "mc-btn-red" : ""} px-3 py-1.5 text-[11px]`}
+              className={`wc-btn ${confirmReset ? "wc-btn-red" : ""} px-3 py-1.5 text-[11px]`}
               onClick={() => {
                 sfx.click();
                 if (confirmReset) {
@@ -908,7 +1094,7 @@ export function ParentDashboard({
 
       {changingPin && (
         <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 76, background: "rgba(6,8,16,0.9)" }}>
-          <div className="mc-panel p-6 w-full max-w-sm anim-pop">
+          <div className="wc-panel p-6 w-full max-w-sm anim-pop">
             <ParentPinGate
               title="Change Parent PIN"
               reason=""
@@ -937,7 +1123,7 @@ export function PortraitOverlay() {
 export function LimitOverlay({ onUnlocked }: { onUnlocked: () => void }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center p-6" style={{ zIndex: 95, background: "rgba(10,12,24,0.94)" }}>
-      <div className="mc-panel p-6 w-full max-w-sm text-center anim-pop">
+      <div className="wc-panel p-6 w-full max-w-sm text-center anim-pop">
         <div className="flex justify-center gap-1">
           {[0, 1, 2, 3, 4].map((i) => (
             <IconStar key={i} size={30} className="text-[#ffd83d] anim-floaty" style={{ animationDelay: `${i * 0.15}s` }} />
@@ -958,7 +1144,7 @@ export function LimitOverlay({ onUnlocked }: { onUnlocked: () => void }) {
 export function ChestRewardToast({ label }: { label: string }) {
   return (
     <div className="absolute inset-x-0 top-20 flex justify-center pointer-events-none" style={{ zIndex: 82 }}>
-      <div className="anim-pop mc-panel px-4 py-2.5 flex items-center gap-2" style={{ borderColor: "#ffd83d", background: "rgba(74,60,10,0.95)" }}>
+      <div className="anim-pop wc-panel px-4 py-2.5 flex items-center gap-2" style={{ borderColor: "#ffd83d", background: "rgba(74,60,10,0.95)" }}>
         <IconChest size={20} />
         <span className="font-display text-sm text-[#ffd83d] pixel-shadow">Chest treasure: {label}!</span>
       </div>

@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import AVFoundation
 
 @UIApplicationMain
 class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -7,7 +8,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     var window: UIWindow?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // WKWebView never claims an audio session on its own — unlike Safari, which
+        // the OS configures for you. Without this, speechSynthesis (Listen) and the
+        // recording session WordcraftSpeechPlugin opens for "Say it" have no reliable
+        // route and can end up silent, especially after the mute switch or after the
+        // plugin's own recording session deactivates. .playback also means the
+        // hardware mute switch never silences a word the app is trying to teach.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
         return true
     }
 

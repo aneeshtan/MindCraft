@@ -101,7 +101,7 @@ export default function TouchControls({ engine }: Props) {
       {/* action buttons */}
       <div className="pointer-events-auto absolute right-4 bottom-24 flex items-end gap-3">
         <button
-          className="w-16 h-16 rounded-full mc-btn mc-btn-red p-0!"
+          className="w-16 h-16 rounded-full wc-btn wc-btn-red p-0!"
           onPointerDown={(e) => {
             e.preventDefault();
             engine?.breakBlock();
@@ -111,7 +111,7 @@ export default function TouchControls({ engine }: Props) {
           <IconPick size={28} />
         </button>
         <button
-          className="w-16 h-16 rounded-full mc-btn mc-btn-green p-0!"
+          className="w-16 h-16 rounded-full wc-btn wc-btn-green p-0!"
           onPointerDown={(e) => {
             e.preventDefault();
             engine?.useAction();
@@ -121,7 +121,7 @@ export default function TouchControls({ engine }: Props) {
           <IconHand size={28} />
         </button>
         <button
-          className="w-20 h-20 rounded-full mc-btn mc-btn-blue p-0!"
+          className="w-20 h-20 rounded-full wc-btn wc-btn-blue p-0!"
           onPointerDown={(e) => {
             e.preventDefault();
             (e.target as HTMLElement).setPointerCapture?.(e.pointerId);

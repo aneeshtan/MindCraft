@@ -165,7 +165,13 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
         task?.cancel()
         request = nil
         task = nil
-        // Hand the audio session back so game sound and speech playback resume.
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        // Hand the audio session back to .playback rather than just deactivating —
+        // AppDelegate claims .playback at launch, and leaving the session merely
+        // "inactive" after a recording pass left speechSynthesis (Listen) with no
+        // guaranteed route back to audible output on the very next word.
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(.playback, options: [.mixWithOthers])
+        try? session.setActive(true)
     }
 }

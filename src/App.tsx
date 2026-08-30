@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Engine, type HudData, type DeathStats, type FriendInfo } from "./game/engine";
-import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
+import { B, hotbarFor, BLOCK_NAME, FOOD_ITEMS, type Recipe, type Trade } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
-  resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
+  addWoolSheared, addMinigameWin, markHorseTamed, difficultyFor, resetProgress, WORDS, type Achievement, type Stats,
+  type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
+import { CountingGame, ColorSortGame, AdditionGame } from "./components/Minigames";
 import OnboardHints from "./components/OnboardHints";
 import { MultiplayerScreen, FriendsBar } from "./components/Multiplayer";
 import {
@@ -18,8 +20,8 @@ import {
 } from "./net/client";
 import { loadIdentity, rerollIdentity, type Identity } from "./net/names";
 import {
-  TitleScreen, PauseScreen, DeathScreen, HelpScreen, AwardsScreen, MyWordsScreen, CraftPanel, ParentDashboard,
-  Toasts, PortraitOverlay, LimitOverlay, type ToastData,
+  TitleScreen, PauseScreen, DeathScreen, HelpScreen, AwardsScreen, MyWordsScreen, CraftPanel, TradePanel,
+  ParentDashboard, Toasts, PortraitOverlay, LimitOverlay, type ToastData,
 } from "./components/Screens";
 import { IconX, IconInstall } from "./components/icons";
 import { isNative } from "./native/platform";
@@ -47,8 +49,11 @@ export default function App() {
   const [showAwards, setShowAwards] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [showCraft, setShowCraft] = useState(false);
+  const [showTrade, setShowTrade] = useState(false);
   const [showParents, setShowParents] = useState(false);
   const [showMyWords, setShowMyWords] = useState(false);
+  const [showGamesPicker, setShowGamesPicker] = useState(false);
+  const [activeGame, setActiveGame] = useState<"counting" | "colors" | "addition" | null>(null);
   const [showInstall, setShowInstall] = useState(false);
   const [dead, setDead] = useState<DeathStats | null>(null);
   const [toasts, setToasts] = useState<ToastData[]>([]);
@@ -62,7 +67,7 @@ export default function App() {
   const [portrait, setPortrait] = useState(false);
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [traderMsg, setTraderMsg] = useState<{ id: number; text: string } | null>(null);
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -92,14 +97,14 @@ export default function App() {
   });
 
   useEffect(() => {
-    if (!villagerMsg) return;
-    const id = window.setTimeout(() => setVillagerMsg(null), 5200);
+    if (!traderMsg) return;
+    const id = window.setTimeout(() => setTraderMsg(null), 5200);
     return () => window.clearTimeout(id);
-  }, [villagerMsg]);
+  }, [traderMsg]);
 
   const toastId = useRef(1);
-  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
-  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today };
+  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showTrade, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
+  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showTrade, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today };
 
   const addToast = useCallback((title: string, desc: string, kind: ToastData["kind"]) => {
     const id = toastId.current++;
@@ -181,7 +186,7 @@ export default function App() {
   };
   actions.current.anchor = (anchor: string) => {
     const c = ctx.current;
-    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
+    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showTrade || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
@@ -212,7 +217,7 @@ export default function App() {
       onDamage: () => setDmgKey((k) => k + 1),
       onLock: (locked) => {
         const c = ctx.current;
-        if (!locked && c.screen === "game" && !c.dead && !c.paused && !c.showLearn && !c.showAwards && !c.showHelp && !c.showCraft && !c.showParents && !c.showMyWords && !c.discovery && !c.chest && !c.limitHit) {
+        if (!locked && c.screen === "game" && !c.dead && !c.paused && !c.showLearn && !c.showAwards && !c.showHelp && !c.showCraft && !c.showTrade && !c.showParents && !c.showMyWords && !c.discovery && !c.chest && !c.limitHit) {
           setPaused(true);
         }
       },
@@ -228,10 +233,24 @@ export default function App() {
       onChest: (k, x, y, z) => actions.current.chest(k, x, y, z),
       onLimitReached: () => setLimitHit(true),
       onSunset: () => addToast("The sun is setting", "Silly zombies wake up soon — build a cozy house!", "warn"),
+      onFarmGift: (kind) => {
+        if (kind !== "wool") return;
+        const s1 = addWoolSheared();
+        const newly = findNewAchievements(s1);
+        if (newly.length) grant(newly, s1);
+        else setStats(s1);
+      },
+      onTrade: () => setShowTrade(true),
+      onHorseTamed: () => {
+        const s1 = markHorseTamed();
+        const newly = findNewAchievements(s1);
+        if (newly.length) grant(newly, s1);
+        else setStats(s1);
+      },
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
-      onVillager: () => {
+      onTrader: () => {
         const t = ctx.current.today;
         const done = t.words.filter((d) => d.done).length;
         const total = t.words.length;
@@ -244,7 +263,7 @@ export default function App() {
           "Find a tree and tell me what it is!",
         ];
         const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
+        setTraderMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
         speak(pick);
       },
     });
@@ -455,7 +474,8 @@ export default function App() {
 
   // pause engine while overlays are open
   const overlayOpen =
-    paused || showLearn || showAwards || showHelp || showCraft || showParents || showMyWords || showInstall || showNet || limitHit || !!dead || !!discovery || !!chest;
+    paused || showLearn || showAwards || showHelp || showCraft || showTrade || showParents || showMyWords ||
+    showInstall || showNet || limitHit || !!dead || !!discovery || !!chest || showGamesPicker || !!activeGame;
   useEffect(() => {
     engineRef.current?.setPaused(screen === "game" && overlayOpen);
   }, [screen, overlayOpen]);
@@ -511,8 +531,10 @@ export default function App() {
 
   const handleRespawn = () => {
     sfx.click();
-    setDead(null);
+    // Refill first, then clear the death screen: the other order let the HUD
+    // paint one frame of the empty heart row the player just died on.
     engineRef.current?.respawn();
+    setDead(null);
     engineRef.current?.requestLock();
   };
 
@@ -559,9 +581,22 @@ export default function App() {
     return ok;
   };
 
+  const handleTrade = (t: Trade): boolean => {
+    const eng = engineRef.current;
+    if (!eng) return false;
+    const ok = eng.craft([t.give], t.get);
+    if (ok) addToast(`Traded!`, `+${t.get[1]} ${BLOCK_NAME[t.get[0]]}`, "info");
+    else sfx.wordFail();
+    return ok;
+  };
+
   // ---------- derived ----------
   const hotbar = useMemo(() => hotbarFor(stats.claimed), [stats.claimed]);
   const icons = useMemo(() => hotbar.map((id) => getBlockIcon(id)), [hotbar]);
+  const foodIcons = useMemo(
+    () => Object.fromEntries(FOOD_ITEMS.map((id) => [id, getBlockIcon(id)])),
+    []
+  );
   const news = today.words.filter((d) => d.isNew);
   const wordsDone = news.filter((d) => d.done).length;
   const wordsTotal = news.length;
@@ -578,6 +613,7 @@ export default function App() {
             hud={hud}
             hotbar={hotbar}
             icons={icons}
+            foodIcons={foodIcons}
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
@@ -597,23 +633,27 @@ export default function App() {
               setShowCraft(true);
             }}
             onPause={() => actions.current.openPause()}
+            onEat={(id) => {
+              const ok = engineRef.current?.eat(id);
+              if (ok) sfx.click();
+            }}
           />
           {touch && !overlayOpen && <TouchControls engine={engineRef.current} />}
           {roomCode && !overlayOpen && <FriendsBar friends={roomFriends} code={roomCode} onWarp={handleWarp} />}
 
-          {/* villager friend speech bubble */}
-          {villagerMsg && !overlayOpen && (
-            <div key={villagerMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 pointer-events-none" style={{ zIndex: 26 }}>
+          {/* trader friend speech bubble */}
+          {traderMsg && !overlayOpen && (
+            <div key={traderMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 pointer-events-none" style={{ zIndex: 26 }}>
               <div className="anim-bubble flex items-end gap-2">
-                {/* blocky villager face */}
+                {/* blocky trader face */}
                 <div className="w-12 h-12 shrink-0 border-2 border-black relative" style={{ background: "#d8a878" }}>
                   <span className="absolute left-1.5 top-3 w-2 h-2.5 bg-[#2b4a8a]" />
                   <span className="absolute right-1.5 top-3 w-2 h-2.5 bg-[#2b4a8a]" />
                   <span className="absolute left-1 top-1.5 right-1 h-1 bg-[#4a3320]" />
                   <span className="absolute left-1/2 -translate-x-1/2 top-5 w-2.5 h-4 bg-[#c9955f]" />
                 </div>
-                <div className="mc-panel speech-tail px-3.5 py-2.5 max-w-[240px]" style={{ background: "rgba(16,18,26,0.95)" }}>
-                  <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{villagerMsg.text}</p>
+                <div className="wc-panel speech-tail px-3.5 py-2.5 max-w-[240px]" style={{ background: "rgba(16,18,26,0.95)" }}>
+                  <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{traderMsg.text}</p>
                 </div>
               </div>
             </div>
@@ -657,7 +697,7 @@ export default function App() {
         <div className="absolute inset-0 flex items-end sm:items-center justify-center p-4 pb-28 sm:pb-4 pointer-events-none" style={{ zIndex: 55 }}>
           <div className="pointer-events-auto w-full max-w-md">
             <div className="text-center mb-2">
-              <span className="mc-panel px-3 py-1.5 font-display text-sm text-[#6ee7ff] pixel-shadow anim-pop inline-block">
+              <span className="wc-panel px-3 py-1.5 font-display text-sm text-[#6ee7ff] pixel-shadow anim-pop inline-block">
                 {discovery.isNew ? "New Word Discovered!" : "You found a word!"}
               </span>
             </div>
@@ -684,7 +724,7 @@ export default function App() {
         <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 58, background: "rgba(6,8,16,0.6)" }}>
           <div className="w-full max-w-md">
             <div className="text-center mb-2">
-              <span className="mc-panel px-3 py-1.5 font-display text-sm text-[#ffd83d] pixel-shadow anim-pop inline-block" style={{ borderColor: "#ffd83d" }}>
+              <span className="wc-panel px-3 py-1.5 font-display text-sm text-[#ffd83d] pixel-shadow anim-pop inline-block" style={{ borderColor: "#ffd83d" }}>
                 Word Chest! Say the word to open it
               </span>
             </div>
@@ -701,7 +741,9 @@ export default function App() {
                   const newly = findNewAchievements(s1);
                   if (newly.length) grant(newly, s1);
                   else setStats(s1);
-                  const loot = CHEST_LOOT[Math.floor(Math.random() * CHEST_LOOT.length)];
+                  const loot: [number, number] = chest.word.craftBlock !== undefined
+                    ? [chest.word.craftBlock, chest.word.craftCount ?? 3]
+                    : CHEST_LOOT[Math.floor(Math.random() * CHEST_LOOT.length)];
                   engineRef.current?.craft([], loot);
                   addToast("Chest treasure!", `You found ${loot[1]} ${BLOCK_NAME[loot[0]]}!`, "award");
                 }
@@ -735,6 +777,10 @@ export default function App() {
             setStats(getStats());
             setShowAwards(true);
           }}
+          onGames={() => {
+            sfx.click();
+            setShowGamesPicker(true);
+          }}
           onHelp={() => {
             sfx.click();
             setShowHelp(true);
@@ -749,7 +795,8 @@ export default function App() {
         />
       )}
 
-      {inGame && paused && !showLearn && !showAwards && !showHelp && !showCraft && !showParents && !showMyWords && !dead && (
+      {inGame && paused && !showLearn && !showAwards && !showHelp && !showCraft && !showTrade && !showParents && !showMyWords &&
+        !showGamesPicker && !activeGame && !dead && (
         <PauseScreen
           roomCode={roomCode}
           friends={roomFriends.length}
@@ -764,6 +811,10 @@ export default function App() {
           onCraft={() => {
             sfx.click();
             setShowCraft(true);
+          }}
+          onGames={() => {
+            sfx.click();
+            setShowGamesPicker(true);
           }}
           onHelp={() => {
             sfx.click();
@@ -822,12 +873,131 @@ export default function App() {
       {showCraft && hud && (
         <CraftPanel
           inv={hud.inv}
+          tolerance={stats.settings.tolerance}
+          profile={stats.profile}
           onClose={() => {
             sfx.click();
             setShowCraft(false);
             if (screen === "game" && !touch) engineRef.current?.requestLock();
           }}
           onCraft={handleCraft}
+          onWordCraft={(w) => {
+            if (w.craftBlock === undefined) return;
+            handleWordSaid(w.w, true, false, false);
+            const ok = engineRef.current?.craft([], [w.craftBlock, w.craftCount ?? 1]);
+            if (ok) addToast(`Made ${BLOCK_NAME[w.craftBlock]}!`, `+${w.craftCount ?? 1} ${BLOCK_NAME[w.craftBlock]}`, "info");
+          }}
+        />
+      )}
+
+      {showTrade && hud && (
+        <TradePanel
+          inv={hud.inv}
+          onClose={() => {
+            sfx.click();
+            setShowTrade(false);
+            if (screen === "game" && !touch) engineRef.current?.requestLock();
+          }}
+          onTrade={handleTrade}
+        />
+      )}
+
+      {showGamesPicker && (
+        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
+          <div className="wc-panel p-6 w-full max-w-sm anim-pop relative text-center">
+            <button className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" onClick={() => setShowGamesPicker(false)} aria-label="Close">
+              <IconX size={15} />
+            </button>
+            <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">Play &amp; Learn</h2>
+            <p className="text-[11px] font-bold text-white/50 mt-1">Pick a game!</p>
+            <div className="mt-4 flex flex-col gap-2.5">
+              <button
+                className="wc-btn wc-btn-green py-4 text-lg"
+                onClick={() => {
+                  sfx.click();
+                  setShowGamesPicker(false);
+                  setActiveGame("counting");
+                }}
+              >
+                🐑 Counting Meadow
+              </button>
+              <button
+                className="wc-btn wc-btn-blue py-4 text-lg"
+                onClick={() => {
+                  sfx.click();
+                  setShowGamesPicker(false);
+                  setActiveGame("colors");
+                }}
+              >
+                🎨 Color Sort
+              </button>
+              <button
+                className="wc-btn py-4 text-lg"
+                style={{ borderColor: "#ff8ab0" }}
+                onClick={() => {
+                  sfx.click();
+                  setShowGamesPicker(false);
+                  setActiveGame("addition");
+                }}
+              >
+                ➕ Addition Adventure
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeGame === "counting" && (
+        <CountingGame
+          maxLevel={difficultyFor(stats)}
+          onWordPracticed={(w, ok) => handleWordSaid(w, ok, false, false)}
+          onComplete={(won) => {
+            if (!won) return;
+            const s1 = addMinigameWin();
+            const newly = findNewAchievements(s1);
+            if (newly.length) grant(newly, s1);
+            else setStats(s1);
+          }}
+          onClose={() => {
+            setActiveGame(null);
+            if (screen === "game" && !touch) engineRef.current?.requestLock();
+          }}
+        />
+      )}
+
+      {activeGame === "colors" && (
+        <ColorSortGame
+          maxLevel={difficultyFor(stats)}
+          onWordPracticed={(w, ok) => handleWordSaid(w, ok, false, false)}
+          onComplete={(won) => {
+            if (!won) return;
+            const s1 = addMinigameWin();
+            const newly = findNewAchievements(s1);
+            if (newly.length) grant(newly, s1);
+            else setStats(s1);
+          }}
+          onClose={() => {
+            setActiveGame(null);
+            if (screen === "game" && !touch) engineRef.current?.requestLock();
+          }}
+        />
+      )}
+
+      {activeGame === "addition" && (
+        <AdditionGame
+          maxLevel={difficultyFor(stats)}
+          onWordPracticed={(w, ok) => handleWordSaid(w, ok, false, false)}
+          onComplete={(won) => {
+            if (!won) return;
+            const s1 = addMinigameWin();
+            const newly = findNewAchievements(s1);
+            if (newly.length) grant(newly, s1);
+            else setStats(s1);
+          }}
+          onClose={() => {
+            setActiveGame(null);
+            if (screen === "game" && !touch) engineRef.current?.requestLock();
+          }}
         />
       )}
 
@@ -875,8 +1045,8 @@ export default function App() {
 
       {showInstall && (
         <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 90, background: "rgba(6,8,16,0.78)" }}>
-          <div className="mc-panel w-full max-w-md p-6 anim-pop relative">
-            <button onClick={() => setShowInstall(false)} className="absolute top-2.5 right-2.5 mc-btn px-2.5 py-2" aria-label="Close">
+          <div className="wc-panel w-full max-w-md p-6 anim-pop relative">
+            <button onClick={() => setShowInstall(false)} className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" aria-label="Close">
               <IconX size={15} />
             </button>
             <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
@@ -889,7 +1059,7 @@ export default function App() {
               <li>Tap <b className="text-[#6ee7ff]">Add</b> — it now opens full-screen like an app!</li>
             </ol>
             <p className="mt-3 text-xs font-bold text-white/55">After the first visit it even works offline.</p>
-            <button className="mc-btn mc-btn-green w-full py-3 mt-4" onClick={() => { sfx.click(); setShowInstall(false); }}>
+            <button className="wc-btn wc-btn-green w-full py-3 mt-4" onClick={() => { sfx.click(); setShowInstall(false); }}>
               Got it!
             </button>
           </div>

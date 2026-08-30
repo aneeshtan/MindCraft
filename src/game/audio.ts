@@ -171,6 +171,17 @@ export const sfx = {
   heart(): void {
     tone({ freq: 740, end: 1180, type: "sine", dur: 0.16, vol: 0.2 });
   },
+  moo(): void {
+    tone({ freq: 160, end: 110, type: "sawtooth", dur: 0.5, vol: 0.16 });
+  },
+  neigh(): void {
+    tone({ freq: 480, end: 620, type: "sawtooth", dur: 0.14, vol: 0.15 });
+    tone({ freq: 560, end: 380, type: "sawtooth", dur: 0.22, vol: 0.14, delay: 0.12 });
+  },
+  munch(): void {
+    tone({ freq: 220, end: 160, type: "square", dur: 0.07, vol: 0.12 });
+    tone({ freq: 190, end: 140, type: "square", dur: 0.07, vol: 0.12, delay: 0.09 });
+  },
 };
 
 // ---------- Text-to-speech (on-device, offline) ----------

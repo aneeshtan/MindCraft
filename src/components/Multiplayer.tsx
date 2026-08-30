@@ -81,8 +81,8 @@ export function MultiplayerScreen(p: LobbyProps) {
 
   return (
     <div className="absolute inset-0 flex items-center justify-center p-3 sm:p-5" style={{ zIndex: 70, background: "rgba(6,8,16,0.82)" }}>
-      <div className="mc-panel w-full max-w-2xl p-4 sm:p-6 anim-pop relative max-h-full overflow-y-auto">
-        <button onClick={p.onClose} className="absolute top-2.5 right-2.5 mc-btn px-2.5 py-2" aria-label="Close">
+      <div className="wc-panel w-full max-w-2xl p-4 sm:p-6 anim-pop relative max-h-full overflow-y-auto">
+        <button onClick={p.onClose} className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" aria-label="Close">
           <IconX size={15} />
         </button>
 
@@ -92,14 +92,14 @@ export function MultiplayerScreen(p: LobbyProps) {
         </p>
 
         {/* who you are */}
-        <div className="mc-panel mt-4 px-3.5 py-3 flex items-center gap-3" style={{ background: "rgba(12,14,22,0.9)" }}>
+        <div className="wc-panel mt-4 px-3.5 py-3 flex items-center gap-3" style={{ background: "rgba(12,14,22,0.9)" }}>
           <Blob color={p.identity.color} size={26} />
           <div className="min-w-0 flex-1">
             <p className="text-[10px] font-black tracking-widest text-white/45">YOU ARE</p>
             <p className="font-display text-lg sm:text-xl text-white pixel-shadow truncate">{p.identity.name}</p>
           </div>
           <button
-            className="mc-btn px-3 py-2 text-[12px] shrink-0"
+            className="wc-btn px-3 py-2 text-[12px] shrink-0"
             onClick={() => {
               sfx.click();
               p.onReroll();
@@ -111,12 +111,12 @@ export function MultiplayerScreen(p: LobbyProps) {
 
         {/* connection */}
         <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <span className="mc-panel px-2.5 py-1.5 text-[12px] font-black flex items-center gap-2" style={{ color: STATUS_COLOR[p.status] }}>
+          <span className="wc-panel px-2.5 py-1.5 text-[12px] font-black flex items-center gap-2" style={{ color: STATUS_COLOR[p.status] }}>
             <span className="inline-block w-2.5 h-2.5 border-2 border-black" style={{ background: STATUS_COLOR[p.status] }} />
             {STATUS_TEXT[p.status]}
           </span>
           {p.currentCode && (
-            <span className="mc-panel px-2.5 py-1.5 text-[12px] font-black text-[#ffd83d]">In world {p.currentCode}</span>
+            <span className="wc-panel px-2.5 py-1.5 text-[12px] font-black text-[#ffd83d]">In world {p.currentCode}</span>
           )}
           {p.status === "online" && (
             <span className="text-[11px] font-bold text-white/40 truncate max-w-[46%]">
@@ -124,7 +124,7 @@ export function MultiplayerScreen(p: LobbyProps) {
               {p.customServer ? " (custom)" : ""}
             </span>
           )}
-          <button className="mc-btn px-2.5 py-1.5 text-[11px] ml-auto" onClick={() => setShowServer((s) => !s)}>
+          <button className="wc-btn px-2.5 py-1.5 text-[11px] ml-auto" onClick={() => setShowServer((s) => !s)}>
             {showServer ? "Hide server" : "Change server"}
           </button>
         </div>
@@ -132,7 +132,7 @@ export function MultiplayerScreen(p: LobbyProps) {
         {p.detail && <p className="text-[12px] font-bold text-[#ffb37a] mt-2">{p.detail}</p>}
 
         {showServer && (
-          <div className="mc-panel mt-2 px-3.5 py-3" style={{ background: "rgba(12,14,22,0.9)" }}>
+          <div className="wc-panel mt-2 px-3.5 py-3" style={{ background: "rgba(12,14,22,0.9)" }}>
             <p className="text-[10px] font-black tracking-widest text-white/45">SERVER ADDRESS</p>
             <div className="flex gap-2 mt-1.5">
               <input
@@ -145,7 +145,7 @@ export function MultiplayerScreen(p: LobbyProps) {
                 className="flex-1 min-w-0 bg-black/50 border-2 border-black px-3 py-2 text-sm font-bold text-white outline-none focus:border-[#6ee7ff]"
               />
               <button
-                className="mc-btn mc-btn-blue px-3 py-2 text-sm"
+                className="wc-btn wc-btn-blue px-3 py-2 text-sm"
                 onClick={() => {
                   sfx.click();
                   p.onConnect(url);
@@ -170,7 +170,7 @@ export function MultiplayerScreen(p: LobbyProps) {
               </p>
               {p.customServer && (
                 <button
-                  className="mc-btn px-2.5 py-1.5 text-[11px]"
+                  className="wc-btn px-2.5 py-1.5 text-[11px]"
                   onClick={() => {
                     sfx.click();
                     setUrl("");
@@ -191,7 +191,7 @@ export function MultiplayerScreen(p: LobbyProps) {
               <IconStar size={15} /> Worlds you can join
             </p>
             <button
-              className="mc-btn px-2.5 py-1.5 text-[11px]"
+              className="wc-btn px-2.5 py-1.5 text-[11px]"
               disabled={!online}
               onClick={() => {
                 sfx.click();
@@ -206,7 +206,7 @@ export function MultiplayerScreen(p: LobbyProps) {
             {p.rooms.map((r) => (
               <button
                 key={r.code}
-                className="mc-btn text-left px-3 py-3 flex items-center gap-3"
+                className="wc-btn text-left px-3 py-3 flex items-center gap-3"
                 onClick={() => {
                   sfx.click();
                   p.onJoin(r.code);
@@ -237,7 +237,7 @@ export function MultiplayerScreen(p: LobbyProps) {
         {/* host + code entry */}
         <div className="mt-4 flex flex-col sm:flex-row gap-2 sm:items-stretch">
           <button
-            className="mc-btn mc-btn-green py-3 px-4 text-lg flex-1"
+            className="wc-btn wc-btn-green py-3 px-4 text-lg flex-1"
             disabled={!online}
             onClick={() => {
               sfx.click();
@@ -257,7 +257,7 @@ export function MultiplayerScreen(p: LobbyProps) {
               className="w-full min-w-0 bg-black/50 border-2 border-black px-3 py-2 font-display text-2xl tracking-[0.4em] text-center text-[#ffd83d] outline-none focus:border-[#6ee7ff]"
             />
             <button
-              className="mc-btn mc-btn-blue px-4 text-sm shrink-0"
+              className="wc-btn wc-btn-blue px-4 text-sm shrink-0"
               disabled={!online || code.length !== 4}
               onClick={() => {
                 sfx.click();
@@ -299,14 +299,14 @@ export function FriendsBar({
     /* Left edge, mid-height: clear of the hearts above and the joystick below. */
     <div className="absolute left-0 top-[46%] -translate-y-1/2 p-2 sm:p-3 flex flex-col gap-1.5 items-start pointer-events-auto" style={{ zIndex: 24 }}>
       {friends.length === 0 ? (
-        <span className="mc-panel px-2.5 py-1.5 font-display text-[12px] text-[#6ee7ff] pixel-shadow">
+        <span className="wc-panel px-2.5 py-1.5 font-display text-[12px] text-[#6ee7ff] pixel-shadow">
           World {code} · waiting for a friend
         </span>
       ) : (
         friends.slice(0, 4).map((f) => (
           <button
             key={f.id}
-            className="mc-panel px-2.5 py-1.5 flex items-center gap-2 hover:brightness-125 active:translate-y-[2px]"
+            className="wc-panel px-2.5 py-1.5 flex items-center gap-2 hover:brightness-125 active:translate-y-[2px]"
             style={{ background: "rgba(10,12,18,0.86)" }}
             onClick={() => {
               if (cooldown > 0) return;

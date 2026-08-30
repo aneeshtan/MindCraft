@@ -26,6 +26,18 @@ export const B = {
   CRYSTAL: 23,
   DIAMOND: 24,
   LADDER: 25,
+  FARMLAND: 26,
+  WHEAT_0: 27,
+  WHEAT_1: 28,
+  WHEAT_2: 29,
+  SEED: 30,
+  WHEAT: 31,
+  WOOL: 32,
+  BREAD: 33,
+  APPLE: 34,
+  EGG: 35,
+  MILK: 36,
+  BED: 37,
 } as const;
 
 export type BlockId = number;
@@ -61,6 +73,19 @@ export const TILE = {
   CRYSTAL: 27,
   DIAMOND: 28,
   LADDER: 29,
+  FARMLAND_TOP: 30,
+  WHEAT_0: 31,
+  WHEAT_1: 32,
+  WHEAT_2: 33,
+  SEED: 34,
+  WOOL: 35,
+  BREAD: 36,
+  APPLE: 37,
+  EGG: 38,
+  MILK: 39,
+  WHEAT: 40,
+  BED_TOP: 41,
+  BED_SIDE: 42,
 } as const;
 
 export const BLOCK_NAME: Record<number, string> = {
@@ -89,6 +114,18 @@ export const BLOCK_NAME: Record<number, string> = {
   [B.CRYSTAL]: "Crystal Block",
   [B.DIAMOND]: "Diamond Block",
   [B.LADDER]: "Ladder",
+  [B.FARMLAND]: "Farmland",
+  [B.WHEAT_0]: "Sprout",
+  [B.WHEAT_1]: "Growing Wheat",
+  [B.WHEAT_2]: "Ripe Wheat",
+  [B.SEED]: "Seed",
+  [B.WHEAT]: "Wheat",
+  [B.WOOL]: "Wool",
+  [B.BREAD]: "Bread",
+  [B.APPLE]: "Apple",
+  [B.EGG]: "Egg",
+  [B.MILK]: "Milk",
+  [B.BED]: "Bed",
 };
 
 export const SOLID: Record<number, boolean> = {
@@ -113,12 +150,17 @@ export const SOLID: Record<number, boolean> = {
   [B.LAMP]: true,
   [B.CRYSTAL]: true,
   [B.DIAMOND]: true,
+  [B.FARMLAND]: true,
+  [B.WOOL]: true,
+  [B.BED]: true,
 };
 
 // Non-solid decorative blocks rendered as crossing quads.
-export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
-export const TRANSPARENT = new Set<number>([B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
-export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST]);
+export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y, B.LADDER, B.WHEAT_0, B.WHEAT_1, B.WHEAT_2]);
+export const TRANSPARENT = new Set<number>([
+  B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y, B.LADDER, B.WHEAT_0, B.WHEAT_1, B.WHEAT_2,
+]);
+export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST, B.BED]);
 // Non-solid but still climbable — the player's own physics checks this set
 // directly rather than SOLID, since a ladder must never block movement.
 export const CLIMBABLE = new Set<number>([B.LADDER]);
@@ -141,6 +183,16 @@ export function tileFor(id: number, face: number): number {
       return T.FLOWER_Y;
     case B.LADDER:
       return T.LADDER;
+    case B.FARMLAND:
+      return face === 3 ? T.FARMLAND_TOP : T.DIRT;
+    case B.WHEAT_0:
+      return T.WHEAT_0;
+    case B.WHEAT_1:
+      return T.WHEAT_1;
+    case B.WHEAT_2:
+      return T.WHEAT_2;
+    case B.BED:
+      return face === 3 ? T.BED_TOP : face === 2 ? T.BED_TOP : T.BED_SIDE;
     default:
       return id; // ids 1..24 map 1:1 onto tiles for the simple cases below
   }
@@ -167,23 +219,54 @@ const SIMPLE: Record<number, number> = {
   [B.CRYSTAL]: T.CRYSTAL,
   [B.DIAMOND]: T.DIAMOND,
   [B.LADDER]: T.LADDER,
+  [B.SEED]: T.SEED,
+  [B.WOOL]: T.WOOL,
+  [B.BREAD]: T.BREAD,
+  [B.APPLE]: T.APPLE,
+  [B.EGG]: T.EGG,
+  [B.MILK]: T.MILK,
+  [B.WHEAT]: T.WHEAT,
 };
 
 export function simpleTile(id: number): number | undefined {
   return SIMPLE[id];
 }
 
-// Hotbar: 10 slots. Award blocks upgrade slots 7-8; Ladder always sits in
-// slot 9 (appended, not swapped in) so existing saved slot indices 0-8 never
-// shift meaning for a returning player.
+// Hotbar: 11 slots. Award blocks upgrade slots 7-8; Ladder always sits in
+// slot 9 and Seed in slot 10 (appended, not swapped in) so existing saved
+// slot indices 0-8 never shift meaning for a returning player.
 export function hotbarFor(unlocks: string[]): number[] {
   const bar: number[] = [B.GRASS, B.DIRT, B.STONE, B.SAND, B.LOG, B.PLANK, B.LEAVES, B.GLASS, B.BRICK, B.LADDER];
   if (unlocks.includes("lamp")) bar[7] = B.LAMP;
   if (unlocks.includes("gold")) bar[8] = B.GOLD;
   if (unlocks.includes("crystal")) bar[8] = B.CRYSTAL;
   if (unlocks.includes("diamond")) bar[8] = B.DIAMOND;
+  // Seeds are always available (slot 10, appended — never reorders 0-9) so the
+  // farming loop is accessible from the very first day, not achievement-gated.
+  bar[10] = B.SEED;
   return bar;
 }
+
+// Food items the player can eat from the HUD's food tray (see HUD.tsx). Never
+// placed in the hotbar, so they can never be placed as world blocks either —
+// placeBlock() only ever places whatever's currently selected in the hotbar.
+export const FOOD_ITEMS: number[] = [B.APPLE, B.BREAD, B.EGG, B.MILK, B.WHEAT];
+
+export const HUNGER_VALUE: Record<number, number> = {
+  [B.APPLE]: 2,
+  [B.BREAD]: 4,
+  [B.EGG]: 2,
+  [B.MILK]: 3,
+  [B.WHEAT]: 1,
+};
+
+// Non-default drops: breaking a block normally returns 1 of itself
+// (see breakBlock() in engine.ts); an entry here overrides that.
+export const DROPS: Partial<Record<number, [number, number]>> = {
+  [B.WHEAT_2]: [B.WHEAT, 2],
+  [B.WHEAT_0]: [B.SEED, 1],
+  [B.WHEAT_1]: [B.SEED, 1],
+};
 
 export interface Recipe {
   name: string;
@@ -192,10 +275,25 @@ export interface Recipe {
   gives: [number, number];
 }
 
+export interface Trade {
+  name: string;
+  give: [number, number];
+  get: [number, number];
+}
+
+export const TRADES: Trade[] = [
+  { name: "Wool for Glass", give: [B.WOOL, 3], get: [B.GLASS, 4] },
+  { name: "Eggs for Bricks", give: [B.EGG, 3], get: [B.BRICK, 4] },
+  { name: "Apples for Iron Ore", give: [B.APPLE, 3], get: [B.IRON, 2] },
+  { name: "Milk for a Gem", give: [B.MILK, 5], get: [B.GEM, 1] },
+  { name: "Bread for a Gold Block", give: [B.BREAD, 4], get: [B.GOLD, 1] },
+];
+
 export const RECIPES: Recipe[] = [
-  { name: "Planks", icon: B.PLANK, needs: [[B.LOG, 1]], gives: [B.PLANK, 4] },
+  { name: "Planks", icon: B.PLANK, needs: [[B.LOG, 1]], gives: [B.PLANK, 3] },
   { name: "Glass", icon: B.GLASS, needs: [[B.SAND, 4]], gives: [B.GLASS, 4] },
   { name: "Bricks", icon: B.BRICK, needs: [[B.STONE, 4]], gives: [B.BRICK, 4] },
   { name: "Star Lamp", icon: B.LAMP, needs: [[B.GEM, 1], [B.GLASS, 4]], gives: [B.LAMP, 2] },
   { name: "Ladder", icon: B.LADDER, needs: [[B.PLANK, 2]], gives: [B.LADDER, 3] },
+  { name: "Bread", icon: B.BREAD, needs: [[B.WHEAT, 3]], gives: [B.BREAD, 2] },
 ];

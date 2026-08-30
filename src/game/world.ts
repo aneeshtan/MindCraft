@@ -227,6 +227,7 @@ export class World {
           }
         arr[idxOf(6, h + 1, 6)] = B.CHEST; // village word chest
         arr[idxOf(10, h + 1, 10)] = B.LAMP;
+        arr[idxOf(10, h + 1, 6)] = B.BED;
       }
     } else if (hash2(cx, cz, this.seed + 999) < 0.05) {
       // wild word chest
@@ -377,7 +378,11 @@ export class World {
     const hides = (id: number, self: number): boolean => {
       if (id === B.AIR) return false;
       if (self === B.WATER) return id === B.WATER;
-      if (id === B.WATER || id === B.GLASS || id === B.FLOWER_R || id === B.FLOWER_Y || id === B.LADDER) return false;
+      if (
+        id === B.WATER || id === B.GLASS || id === B.FLOWER_R || id === B.FLOWER_Y || id === B.LADDER ||
+        id === B.WHEAT_0 || id === B.WHEAT_1 || id === B.WHEAT_2
+      )
+        return false;
       return true;
     };
 
@@ -390,7 +395,10 @@ export class World {
           const wz = cz * CS + lz;
           const tint = 0.94 + 0.06 * rand01(wx * 3.3 + y * 7.7 + wz * 11.1);
 
-          if (id === B.FLOWER_R || id === B.FLOWER_Y || id === B.LADDER) {
+          if (
+            id === B.FLOWER_R || id === B.FLOWER_Y || id === B.LADDER ||
+            id === B.WHEAT_0 || id === B.WHEAT_1 || id === B.WHEAT_2
+          ) {
             pushCross(buffers.cutout, wx, y, wz, tileOfFace(id, 0), tint);
             continue;
           }

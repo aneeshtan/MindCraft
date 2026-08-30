@@ -1,11 +1,14 @@
 // Vocabulary system — fully data-driven. Add words/sentences here, no engine changes needed.
 import { seededShuffle } from "./noise";
+import { B } from "./blocks";
 
 export interface VocabWord {
   w: string;
   emoji: string;
   level: 1 | 2 | 3;
   anchor?: string; // matches a real object in the game world for discovery events
+  craftBlock?: number; // saying this word grants the block/item, and it themes chest loot
+  craftCount?: number;
 }
 
 export const WORDS: VocabWord[] = [
@@ -15,18 +18,18 @@ export const WORDS: VocabWord[] = [
   { w: "moon", emoji: "🌙", level: 1, anchor: "moon" },
   { w: "water", emoji: "💧", level: 1, anchor: "water" },
   { w: "house", emoji: "🏠", level: 1, anchor: "house" },
-  { w: "rock", emoji: "🪨", level: 1, anchor: "rock" },
-  { w: "flower", emoji: "🌼", level: 1, anchor: "flower" },
-  { w: "sand", emoji: "🏖️", level: 1, anchor: "sand" },
+  { w: "rock", emoji: "🪨", level: 1, anchor: "rock", craftBlock: B.STONE, craftCount: 3 },
+  { w: "flower", emoji: "🌼", level: 1, anchor: "flower", craftBlock: B.FLOWER_Y, craftCount: 2 },
+  { w: "sand", emoji: "🏖️", level: 1, anchor: "sand", craftBlock: B.SAND, craftCount: 3 },
   { w: "grass", emoji: "🌿", level: 1, anchor: "grass" },
   { w: "star", emoji: "⭐", level: 1, anchor: "star" },
   { w: "sky", emoji: "🌤️", level: 1, anchor: "sky" },
   { w: "cloud", emoji: "☁️", level: 1, anchor: "cloud" },
   { w: "rain", emoji: "🌧️", level: 1, anchor: "rain" },
-  { w: "snow", emoji: "❄️", level: 1, anchor: "snow" },
-  { w: "wood", emoji: "🪵", level: 1, anchor: "wood" },
-  { w: "leaf", emoji: "🍃", level: 1, anchor: "leaf" },
-  { w: "dirt", emoji: "🟤", level: 1, anchor: "dirt" },
+  { w: "snow", emoji: "❄️", level: 1, anchor: "snow", craftBlock: B.SNOW, craftCount: 3 },
+  { w: "wood", emoji: "🪵", level: 1, anchor: "wood", craftBlock: B.LOG, craftCount: 3 },
+  { w: "leaf", emoji: "🍃", level: 1, anchor: "leaf", craftBlock: B.LEAVES, craftCount: 4 },
+  { w: "dirt", emoji: "🟤", level: 1, anchor: "dirt", craftBlock: B.DIRT, craftCount: 4 },
   { w: "cave", emoji: "🕳️", level: 1, anchor: "cave" },
   { w: "box", emoji: "📦", level: 1, anchor: "box" },
   { w: "lamp", emoji: "💡", level: 1, anchor: "lamp" },
@@ -37,25 +40,25 @@ export const WORDS: VocabWord[] = [
   { w: "cat", emoji: "🐱", level: 1 },
   { w: "fish", emoji: "🐟", level: 1 },
   { w: "bird", emoji: "🐦", level: 1 },
-  { w: "cow", emoji: "🐮", level: 1 },
+  { w: "cow", emoji: "🐮", level: 1, anchor: "cow" },
   { w: "duck", emoji: "🦆", level: 1 },
   { w: "frog", emoji: "🐸", level: 1 },
   { w: "bee", emoji: "🐝", level: 1 },
   { w: "bear", emoji: "🐻", level: 1 },
-  { w: "horse", emoji: "🐴", level: 1 },
+  { w: "horse", emoji: "🐴", level: 1, anchor: "horse" },
   { w: "mouse", emoji: "🐭", level: 1 },
   { w: "bunny", emoji: "🐰", level: 1, anchor: "bunny" },
   // food
-  { w: "apple", emoji: "🍎", level: 1 },
+  { w: "apple", emoji: "🍎", level: 1, craftBlock: B.APPLE, craftCount: 1 },
   { w: "cake", emoji: "🍰", level: 1 },
-  { w: "milk", emoji: "🥛", level: 1 },
-  { w: "egg", emoji: "🥚", level: 1 },
-  { w: "bread", emoji: "🍞", level: 1 },
+  { w: "milk", emoji: "🥛", level: 1, craftBlock: B.MILK, craftCount: 1 },
+  { w: "egg", emoji: "🥚", level: 1, craftBlock: B.EGG, craftCount: 1 },
+  { w: "bread", emoji: "🍞", level: 1, craftBlock: B.BREAD, craftCount: 1 },
   { w: "banana", emoji: "🍌", level: 1 },
   { w: "corn", emoji: "🌽", level: 1 },
   { w: "soup", emoji: "🍲", level: 1 },
   // home
-  { w: "bed", emoji: "🛏️", level: 1 },
+  { w: "bed", emoji: "🛏️", level: 1, anchor: "bed" },
   { w: "door", emoji: "🚪", level: 1 },
   { w: "cup", emoji: "🥤", level: 1 },
   { w: "book", emoji: "📖", level: 1 },
@@ -252,6 +255,9 @@ export interface Stats {
   claimed: string[];
   playSec: Record<string, number>;
   settings: Settings;
+  minigames: number; // completed counting/color minigame sessions (3+/5 correct)
+  wool: number; // times wool has been sheared from a sheep
+  horseTamed: boolean;
 }
 
 const KEY = "wc_words_v3";
@@ -278,6 +284,9 @@ function defaults(): Stats {
     claimed: [],
     playSec: {},
     settings: { ...DEFAULT_SETTINGS },
+    minigames: 0,
+    wool: 0,
+    horseTamed: false,
   };
 }
 
@@ -355,15 +364,39 @@ export interface TodaySet {
   sentenceDone: boolean;
 }
 
-export function getTodaySet(): TodaySet {
-  const s = loadStats();
-  const key = todayKey();
+/**
+ * What a day looks like on disk.
+ *
+ * `roster` is the important part: it pins the words chosen for the day. Without
+ * it the set was re-derived from `learned` on every read, so finishing a word
+ * took it out of the "not yet learned" pool and a replacement slid into its
+ * place — today's list churned and the quest counter could never leave 0/5.
+ */
+interface DayRecord {
+  roster: { w: string; new: boolean }[];
+  flags: Record<string, boolean>;
+  sentence: boolean;
+}
+
+function dayStoreKey(key: string): string {
+  return `wc_day_${key}`;
+}
+
+function loadDay(key: string): Partial<DayRecord> | null {
+  try {
+    const raw = localStorage.getItem(dayStoreKey(key));
+    return raw ? (JSON.parse(raw) as Partial<DayRecord>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Choose a fresh day's words. Only ever called once per day — see getTodaySet. */
+function pickTodayWords(s: Stats, key: string): DailyWord[] {
   const level = difficultyFor(s);
   const pool = seededShuffle(WORDS.filter((w) => w.level <= level), key);
   const fresh = pool.filter((w) => !s.learned.includes(w.w));
-  const day = s.days.includes(key);
-  const newWords = fresh.slice(0, 5);
-  const words: DailyWord[] = newWords.map((w) => ({ word: w, isNew: true, done: false }));
+  const words: DailyWord[] = fresh.slice(0, 5).map((w) => ({ word: w, isNew: true, done: false }));
   if (words.length < 5) {
     const backfill = pool.filter((w) => s.learned.includes(w.w)).slice(0, 5 - words.length);
     backfill.forEach((w) => words.push({ word: w, isNew: false, done: false }));
@@ -383,21 +416,33 @@ export function getTodaySet(): TodaySet {
     const vw = WORDS.find((x) => x.w === w);
     if (vw) words.push({ word: vw, isNew: false, done: false });
   });
+  return words;
+}
 
-  // restore today's progress flags
-  const flagsKey = `wc_day_${key}`;
-  try {
-    const raw = localStorage.getItem(flagsKey);
-    if (raw) {
-      const o = JSON.parse(raw) as { flags: Record<string, boolean>; sentence: boolean };
-      words.forEach((d) => (d.done = !!o.flags[d.word.w]));
-      return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+export function getTodaySet(): TodaySet {
+  const key = todayKey();
+  const rec = loadDay(key);
+  const sentence = sentenceFor(key);
+  const flags = rec?.flags ?? {};
+
+  // A day already under way: replay its roster, so the list and the progress
+  // counter stay put however much has been learned since it was chosen.
+  if (rec?.roster?.length) {
+    const words: DailyWord[] = [];
+    for (const e of rec.roster) {
+      const vw = WORDS.find((x) => x.w === e.w);
+      if (vw) words.push({ word: vw, isNew: !!e.new, done: !!flags[e.w] });
     }
-  } catch {
-    /* fallthrough */
+    if (words.length) return { key, words, sentence, sentenceDone: !!rec.sentence };
   }
-  void day;
-  return { key, words, sentence: sentenceFor(key), sentenceDone: false };
+
+  // First look at today (or a pre-roster save from an older build): choose the
+  // words, honour any flags already recorded, and pin the roster from here on.
+  const words = pickTodayWords(loadStats(), key);
+  words.forEach((d) => (d.done = !!flags[d.word.w]));
+  const t: TodaySet = { key, words, sentence, sentenceDone: !!rec?.sentence };
+  saveDay(t);
+  return t;
 }
 
 function sentenceFor(key: string): SentenceDef {
@@ -405,15 +450,14 @@ function sentenceFor(key: string): SentenceDef {
   return order[0];
 }
 
-function saveDayFlags(t: TodaySet): void {
+function saveDay(t: TodaySet): void {
   try {
-    localStorage.setItem(
-      `wc_day_${t.key}`,
-      JSON.stringify({
-        flags: Object.fromEntries(t.words.map((d) => [d.word.w, d.done])),
-        sentence: t.sentenceDone,
-      })
-    );
+    const rec: DayRecord = {
+      roster: t.words.map((d) => ({ w: d.word.w, new: d.isNew })),
+      flags: Object.fromEntries(t.words.map((d) => [d.word.w, d.done])),
+      sentence: t.sentenceDone,
+    };
+    localStorage.setItem(dayStoreKey(t.key), JSON.stringify(rec));
   } catch {
     /* noop */
   }
@@ -433,14 +477,17 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
   }
   p.last = key;
   s.profile[word] = p;
-  if (ok && isNewToday) {
+  if (ok) {
+    // Today's roster is fixed, so membership alone decides this — including the
+    // review words, whose tick in Memory Boosters was never being saved.
     const t = getTodaySet();
     const dw = t.words.find((d) => d.word.w === word);
     if (dw) {
       dw.done = true;
-      saveDayFlags(t);
+      saveDay(t);
     }
   }
+  void isNewToday;
   saveStats(s);
   return s;
 }
@@ -452,7 +499,7 @@ export function recordSentence(): Stats {
   if (!s.days.includes(key)) s.days.push(key);
   const t = getTodaySet();
   t.sentenceDone = true;
-  saveDayFlags(t);
+  saveDay(t);
   saveStats(s);
   return s;
 }
@@ -460,6 +507,27 @@ export function recordSentence(): Stats {
 export function addChestOpened(): Stats {
   const s = loadStats();
   s.chests += 1;
+  saveStats(s);
+  return s;
+}
+
+export function addMinigameWin(): Stats {
+  const s = loadStats();
+  s.minigames += 1;
+  saveStats(s);
+  return s;
+}
+
+export function addWoolSheared(): Stats {
+  const s = loadStats();
+  s.wool += 1;
+  saveStats(s);
+  return s;
+}
+
+export function markHorseTamed(): Stats {
+  const s = loadStats();
+  s.horseTamed = true;
   saveStats(s);
   return s;
 }
@@ -498,6 +566,9 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "great_speaker", name: "Great Speaker", desc: "Say 10 sentences", icon: "mic", reward: "crystal", rewardName: "Crystal Block", check: (s) => s.sentences >= 10 },
   { id: "seven_day", name: "Seven-Day Explorer", desc: "Practice on 7 different days", icon: "sun", reward: "diamond", rewardName: "Diamond Block", check: (s) => s.days.length >= 7 },
   { id: "chest_finder", name: "Treasure Talker", desc: "Open a Word Chest", icon: "chest", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.chests >= 1 },
+  { id: "game_master", name: "Game Master", desc: "Win 3 counting or color games", icon: "star", reward: "trail", rewardName: "Sparkle Trail", check: (s) => s.minigames >= 3 },
+  { id: "sheep_friend", name: "Sheep's Best Friend", desc: "Shear wool 10 times", icon: "star", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.wool >= 10 },
+  { id: "horse_friend", name: "Horse Friend", desc: "Tame a horse with wheat", icon: "star", reward: "trail", rewardName: "Sparkle Trail", check: (s) => s.horseTamed },
 ];
 
 export function findNewAchievements(s: Stats): Achievement[] {

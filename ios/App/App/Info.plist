@@ -22,6 +22,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -30,7 +32,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Wordcraft connects to a multiplayer server on your home network so your family can build in the same world. It only talks to the address a grown-up types in.</string>
+	<string>Wordcraft connects to a multiplayer server so your family can build in the same world. It uses the game's own server, or a home-network address a grown-up types in.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Wordcraft listens when your child says a word out loud, so it can cheer them on. Audio is processed on this device and is never recorded, stored or sent anywhere.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

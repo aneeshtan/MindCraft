@@ -29,9 +29,9 @@ export default function OnboardHints({ onDone }: { onDone: () => void }) {
   const last = step === STEPS.length - 1;
   return (
     <div className="absolute left-1/2 -translate-x-1/2 bottom-36 w-[min(92vw,340px)]" style={{ zIndex: 27 }}>
-      <div key={step} className="anim-bubble mc-panel p-4 text-center relative" style={{ borderColor: s.color }}>
+      <div key={step} className="anim-bubble wc-panel p-4 text-center relative" style={{ borderColor: s.color }}>
         <span
-          className="absolute -top-3 left-1/2 -translate-x-1/2 mc-panel px-2 py-0.5 font-display text-[11px] pixel-shadow"
+          className="absolute -top-3 left-1/2 -translate-x-1/2 wc-panel px-2 py-0.5 font-display text-[11px] pixel-shadow"
           style={{ color: s.color, background: "#14161f" }}
         >
           {step + 1} / {STEPS.length}
@@ -55,7 +55,7 @@ export default function OnboardHints({ onDone }: { onDone: () => void }) {
           ))}
         </div>
         <button
-          className="mc-btn mc-btn-green w-full mt-3 py-2.5 text-lg"
+          className="wc-btn wc-btn-green w-full mt-3 py-2.5 text-lg"
           onClick={() => {
             sfx.pop();
             if (last) onDone();

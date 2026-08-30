@@ -224,6 +224,69 @@ const painters: Record<number, Painter> = {
       for (let x = 3; x <= 12; x++) px(x, ry + 1, "#6b4f2a");
     }
   },
+  [TILE.FARMLAND_TOP]: (px, rnd) => {
+    speckle(px, rnd, "#5c4326", "#4a351d", "#6f5330", 40);
+    for (let x = 0; x < 16; x += 4) for (let y = 0; y < 16; y++) px(x, y, "#3f2e19");
+  },
+  [TILE.WHEAT_0]: (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (const x of [5, 8, 11]) for (let y = 11; y < 15; y++) px(x, y, "#4c9128");
+  },
+  [TILE.WHEAT_1]: (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (const x of [3, 6, 9, 12]) for (let y = 6; y < 15; y++) px(x, y, y < 9 ? "#8fa83c" : "#4c9128");
+  },
+  [TILE.WHEAT_2]: (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (const x of [2, 5, 8, 11, 14]) {
+      for (let y = 3; y < 15; y++) px(x, y, y < 8 ? "#e8c93f" : "#a68a2c");
+      px(x, 2, "#f4c53d");
+    }
+  },
+  [TILE.SEED]: (px, rnd) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    speckle((x, y, c) => { if (x >= 3 && x < 13 && y >= 3 && y < 13) px(x, y, c); }, rnd, "#c9a35a", "#a6813f", "#e0bd78", 30);
+  },
+  [TILE.WOOL]: (px, rnd) => speckle(px, rnd, "#f2efe6", "#dcd7c8", "#ffffff", 50),
+  [TILE.BREAD]: (px, rnd) => {
+    speckle(px, rnd, "#c99a52", "#b0813e", "#dcb06a", 30);
+    for (let i = 3; i < 13; i++) px(i, 3, "#8f6a34");
+    px(6, 7, "#8f6a34");
+    px(9, 7, "#8f6a34");
+    px(6, 10, "#8f6a34");
+    px(9, 10, "#8f6a34");
+  },
+  [TILE.APPLE]: (px, rnd) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    speckle((x, y, c) => { if (Math.hypot(x - 8, y - 9) < 6) px(x, y, c); }, rnd, "#d63b2f", "#b82c22", "#ea6155", 26);
+    px(8, 2, "#5c3d1c");
+    px(9, 2, "#4c9128");
+  },
+  [TILE.EGG]: (px, rnd) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    speckle((x, y, c) => { if (Math.hypot((x - 8) / 1.15, (y - 9) / 1.5) < 5) px(x, y, c); }, rnd, "#f5f0dc", "#e8dfc0", "#ffffff", 14);
+  },
+  [TILE.MILK]: (px) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    for (let y = 3; y < 14; y++) for (let x = 4; x < 12; x++) px(x, y, "#f4f4f4");
+    for (let x = 5; x < 11; x++) px(x, 3, "#dfe6ea");
+    for (let y = 3; y < 6; y++) { px(4, y, "#dfe6ea"); px(11, y, "#dfe6ea"); }
+  },
+  [TILE.WHEAT]: (px, rnd) => {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, "rgba(0,0,0,0)");
+    speckle((x, y, c) => { if (x >= 2 && x < 14 && y >= 4 && y < 12) px(x, y, c); }, rnd, "#e8c93f", "#c9a82e", "#f4dc6a", 40);
+  },
+  [TILE.BED_TOP]: (px, rnd) => {
+    speckle(px, rnd, "#d63b2f", "#b82c22", "#ea6155", 24);
+    for (let y = 0; y < 5; y++) for (let x = 1; x < 15; x++) px(x, y, "#f4f4f4");
+    for (let i = 2; i < 14; i += 3) px(i, 2, "#dfe6ea");
+    for (let i = 0; i < 16; i++) { px(i, 15, "#5c3d1c"); px(i, 14, "#7a5227"); }
+  },
+  [TILE.BED_SIDE]: (px, rnd) => {
+    speckle(px, rnd, "#7a5227", "#5c3d1c", "#8f6230", 30);
+    for (let x = 0; x < 16; x++) for (let y = 0; y < 4; y++) px(x, y, "#d63b2f");
+    for (let x = 0; x < 16; x++) px(x, 4, "#b82c22");
+  },
 };
 
 const tileCanvases: Record<number, HTMLCanvasElement> = {};
@@ -243,11 +306,11 @@ export function getTileCanvas(t: number): HTMLCanvasElement {
   return c;
 }
 
-// Atlas: 8 x 4 tiles of 16px = 128x64
+// Atlas: 8 x 6 tiles of 16px = 128x96
 export function createAtlasTexture(): THREE.CanvasTexture {
   const c = document.createElement("canvas");
   c.width = 128;
-  c.height = 64;
+  c.height = 96;
   const g = c.getContext("2d")!;
   for (const key of Object.keys(painters)) {
     const t = Number(key);
@@ -263,8 +326,8 @@ export function createAtlasTexture(): THREE.CanvasTexture {
 
 export function atlasUV(t: number): [number, number, number, number] {
   const u0 = ((t % 8) * 16) / 128;
-  const v0 = 1 - ((Math.floor(t / 8) + 1) * 16) / 64;
-  return [u0, v0, u0 + 16 / 128, v0 + 16 / 64];
+  const v0 = 1 - ((Math.floor(t / 8) + 1) * 16) / 96;
+  return [u0, v0, u0 + 16 / 128, v0 + 16 / 96];
 }
 
 export function tileOf(id: number, face: number): number {
@@ -304,8 +367,8 @@ export function getBlockIcon(id: number): string {
   c.height = size;
   const g = c.getContext("2d")!;
   g.imageSmoothingEnabled = false;
-  const topT = tileFor(id, 3);
-  const sideT = tileFor(id, 0);
+  const topT = tileOfFace(id, 3);
+  const sideT = tileOfFace(id, 0);
   const top = getTileCanvas(topT);
   const left = shadedTile(sideT, 0.34);
   const right = shadedTile(sideT, 0.18);

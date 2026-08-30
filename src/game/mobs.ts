@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { MobTextures } from "./textures";
 
-export type MobKind = "zombie" | "sheep" | "pig" | "chicken" | "bunny" | "villager";
+export type MobKind = "zombie" | "sheep" | "pig" | "chicken" | "cow" | "horse" | "bunny" | "trader";
 
 export interface MobParts {
   legL?: THREE.Object3D;
@@ -139,8 +139,71 @@ export function createMob(kind: MobKind, tex: MobTextures): THREE.Group {
     return g;
   }
 
-  // villager (friendly world guide)
-  if (kind === "villager") {
+  if (kind === "cow") {
+    const hide = color("#5c4028");
+    const patch = color("#f2ece0");
+    const legs: THREE.Mesh[] = [];
+    for (const [x, z] of [[-0.3, 0.44], [0.3, 0.44], [-0.3, -0.44], [0.3, -0.44]]) {
+      const leg = box(0.26, 0.5, 0.26, hide, true);
+      leg.position.set(x, 0.5, z);
+      legs.push(leg);
+    }
+    const body = box(0.98, 0.66, 1.34, hide);
+    body.position.y = 0.86;
+    const spot = box(0.5, 0.1, 0.6, patch);
+    spot.position.set(0.1, 1.2, -0.1);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.48, 0.46), [
+      hide, hide, hide, hide, patch, hide,
+    ]);
+    head.position.set(0, 1.1, 0.82);
+    const eyeM = color("#2b2b2b");
+    const eyeL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.04), eyeM);
+    eyeL.position.set(-0.14, 1.16, 1.05);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.14;
+    const snout = box(0.3, 0.14, 0.1, color("#c9a06a"));
+    snout.position.set(0, 0.98, 1.06);
+    parts.legL = legs[0];
+    parts.legR = legs[1];
+    parts.head = head;
+    g.add(...legs, body, spot, head, eyeL, eyeR, snout);
+    g.userData = { kind, h: 1.5, radius: 0.6, parts };
+    return g;
+  }
+
+  if (kind === "horse") {
+    const hide = color("#8a5a2f");
+    const mane = color("#4a2f18");
+    const legs: THREE.Mesh[] = [];
+    for (const [x, z] of [[-0.26, 0.5], [0.26, 0.5], [-0.26, -0.5], [0.26, -0.5]]) {
+      const leg = box(0.2, 0.72, 0.2, hide, true);
+      leg.position.set(x, 0.72, z);
+      legs.push(leg);
+    }
+    const body = box(0.68, 0.66, 1.42, hide);
+    body.position.y = 1.08;
+    const neck = box(0.34, 0.6, 0.34, hide);
+    neck.position.set(0, 1.5, 0.72);
+    neck.rotation.x = -0.4;
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.44, 0.48), [
+      hide, hide, mane, hide, hide, hide,
+    ]);
+    head.position.set(0, 1.86, 1.02);
+    const maneStrip = box(0.08, 0.5, 0.9, mane);
+    maneStrip.position.set(0, 1.66, 0.5);
+    const tail = box(0.1, 0.62, 0.1, mane);
+    tail.position.set(0, 1.0, -0.74);
+    tail.rotation.x = 0.35;
+    parts.legL = legs[0];
+    parts.legR = legs[1];
+    parts.head = head;
+    g.add(...legs, body, neck, head, maneStrip, tail);
+    g.userData = { kind, h: 1.9, radius: 0.55, parts };
+    return g;
+  }
+
+  // trader (friendly world guide)
+  if (kind === "trader") {
     const robe = color("#8a6a4a");
     const skin = color("#d8a878");
     const legL = box(0.28, 0.5, 0.28, color("#5c4a30"), true);

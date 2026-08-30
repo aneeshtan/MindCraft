@@ -232,7 +232,8 @@ interface SayCardProps {
 
 export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult, onClose, title }: SayCardProps) {
   const [status, setStatus] = useState<"listen" | "say" | "listening" | "success" | "retry" | "quiet">("listen");
-  const [taps, setTaps] = useState<boolean[]>([]);
+  // which scrambled tiles have been tapped, in the order they were tapped
+  const [taps, setTaps] = useState<number[]>([]);
   const [partial, setPartial] = useState("");
   const [tries, setTries] = useState(0);
   const [micBlocked, setMicBlocked] = useState(false);
@@ -350,14 +351,18 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   };
 
   const tapLetter = (idx: number) => {
-    const next = taps.length;
-    if (scrambled[idx].i !== next) {
+    if (taps.includes(idx)) return;
+    // Judge the letter, not which tile it came from. A third of the word list
+    // repeats a letter — "door" puts two identical O tiles on screen — and
+    // insisting on one particular O wiped the child's progress for a tap they
+    // had no way of knowing was the wrong one.
+    if (scrambled[idx].ch !== letters[taps.length]) {
       sfx.wordFail();
       setTaps([]);
       return;
     }
     sfx.pop();
-    const nt = [...taps, true];
+    const nt = [...taps, idx];
     setTaps(nt);
     if (nt.length === letters.length) {
       setStatus("success");
@@ -368,9 +373,9 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
 
   const words = word.split(" ");
   return (
-    <div className="mc-panel p-5 w-full max-w-md anim-pop relative text-center">
+    <div className="wc-panel p-5 w-full max-w-md anim-pop relative text-center">
       {onClose && (
-        <button className="absolute top-2 right-2 mc-btn px-2 py-1.5" onClick={onClose} aria-label="Close">
+        <button className="absolute top-2 right-2 wc-btn px-2 py-1.5" onClick={onClose} aria-label="Close">
           <IconX size={14} />
         </button>
       )}
@@ -379,7 +384,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
         <>
           <div className="text-6xl leading-none anim-floaty">🔊</div>
           <p className="mt-3 font-extrabold text-white/85">Which picture is it?</p>
-          <button className="mc-btn mc-btn-blue mt-2 px-3 py-1.5 text-xs" onClick={() => speak(word)}>
+          <button className="wc-btn wc-btn-blue mt-2 px-3 py-1.5 text-xs" onClick={() => speak(word)}>
             <IconSpeaker size={14} /> Hear it again
           </button>
           <div className="mt-4 flex items-center justify-center gap-3">
@@ -387,7 +392,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
               <button
                 key={i}
                 onClick={() => tapOption(opt)}
-                className="mc-btn w-20 h-20 text-4xl p-0! transition-transform active:scale-90"
+                className="wc-btn w-20 h-20 text-4xl p-0! transition-transform active:scale-90"
                 style={matchWrong === opt ? { outline: "3px solid #ff6a6a", outlineOffset: 2 } : undefined}
                 aria-label="Picture option"
               >
@@ -418,10 +423,10 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
             </div>
           ) : (
             <>
-              <button className="mc-btn mc-btn-blue w-full py-3 mt-4 text-lg" onClick={listen}>
+              <button className="wc-btn wc-btn-blue w-full py-3 mt-4 text-lg" onClick={listen}>
                 <IconSpeaker size={22} /> Listen
               </button>
-              <button className="mc-btn w-full py-2 mt-2 text-sm" disabled={sounding} onClick={soundOut}>
+              <button className="wc-btn w-full py-2 mt-2 text-sm" disabled={sounding} onClick={soundOut}>
                 🔤 {sounding ? "Sounding it out…" : "Sound it out"}
               </button>
               <p className="mt-3 font-extrabold text-white/85">
@@ -442,7 +447,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
               )}
               {sr && (
                 <button
-                  className={`mc-btn mc-btn-green rounded-full w-20 h-20 mt-3 p-0! ${status === "listening" ? "anim-mic" : ""}`}
+                  className={`wc-btn wc-btn-green rounded-full w-20 h-20 mt-3 p-0! ${status === "listening" ? "anim-mic" : ""}`}
                   onClick={status === "listening" ? undefined : startListening}
                   aria-label="Say the word"
                 >
@@ -454,12 +459,12 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
                   <p className="text-xs font-bold text-white/60 mb-2">Or tap the letters in order:</p>
                   <div className="flex justify-center gap-1.5 flex-wrap">
                     {scrambled.map((l, i) => {
-                      const orderUsed = l.i < taps.length;
+                      const orderUsed = taps.includes(i);
                       return (
                         <button
                           key={i}
                           onClick={() => tapLetter(i)}
-                          className="mc-btn w-10 h-10 p-0! text-lg"
+                          className="wc-btn w-10 h-10 p-0! text-lg"
                           style={{ opacity: orderUsed ? 0.35 : 1 }}
                           disabled={orderUsed}
                         >
@@ -575,7 +580,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
   };
 
   return (
-    <div className="mc-panel p-4 w-full text-center" style={{ background: "rgba(20,26,46,0.95)" }}>
+    <div className="wc-panel p-4 w-full text-center" style={{ background: "rgba(20,26,46,0.95)" }}>
       <p className="font-display text-sm text-[#6ee7ff] pixel-shadow flex items-center justify-center gap-2">
         <IconSpeaker size={15} /> Sentence time!
       </p>
@@ -607,19 +612,19 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
             </p>
           )}
           <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
-            <button className="mc-btn mc-btn-blue px-3 py-2 text-sm" onClick={read}>
+            <button className="wc-btn wc-btn-blue px-3 py-2 text-sm" onClick={read}>
               <IconSpeaker size={16} /> {status === "reading" ? "Reading…" : "Hear it"}
             </button>
             {status !== "reading" && sr && (
               <button
-                className={`mc-btn mc-btn-green px-3 py-2 text-sm ${status === "listening" ? "anim-mic" : ""}`}
+                className={`wc-btn wc-btn-green px-3 py-2 text-sm ${status === "listening" ? "anim-mic" : ""}`}
                 onClick={status === "listening" ? undefined : listen}
               >
                 <IconMic size={16} /> {status === "listening" ? "Listening…" : "Say it"}
               </button>
             )}
             {status !== "reading" && (!sr || tries >= 3) && (
-              <button className="mc-btn mc-btn-green px-3 py-2 text-sm" onClick={() => onResult(true)}>
+              <button className="wc-btn wc-btn-green px-3 py-2 text-sm" onClick={() => onResult(true)}>
                 <IconCheck size={16} /> They said it!
               </button>
             )}
@@ -689,13 +694,13 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
           onClose={() => setActive(null)}
         />
       ) : (
-        <div className="mc-panel w-full max-w-lg p-4 sm:p-5 anim-pop max-h-[92vh] overflow-y-auto">
+        <div className="wc-panel w-full max-w-lg p-4 sm:p-5 anim-pop max-h-[92vh] overflow-y-auto">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">Daily Word Quest</h2>
               <p className="text-xs font-bold text-white/60 mt-0.5">Listen, then say each word out loud!</p>
             </div>
-            <button className="mc-btn px-2.5 py-2" onClick={onClose} aria-label="Back to game">
+            <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Back to game">
               <IconX size={15} />
             </button>
           </div>
@@ -721,7 +726,7 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
                     sfx.click();
                     setActive(idx);
                   }}
-                  className="mc-panel p-2.5 text-center transition-transform hover:scale-[1.04] active:scale-95"
+                  className="wc-panel p-2.5 text-center transition-transform hover:scale-[1.04] active:scale-95"
                   style={{ background: d.done ? "rgba(46,90,26,0.9)" : "rgba(30,34,48,0.9)" }}
                 >
                   <div className="text-3xl">{d.word.emoji}</div>
@@ -746,7 +751,7 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
                       sfx.click();
                       setActive(today.words.indexOf(d));
                     }}
-                    className="mc-btn px-3 py-2 text-xs"
+                    className="wc-btn px-3 py-2 text-xs"
                   >
                     <span className="text-base">{d.word.emoji}</span> {d.word.w}
                     {d.done && <IconCheck size={13} className="text-[#7dff8a]" />}
@@ -760,7 +765,7 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
           <div className="mt-4">
             {allDone ? (
               today.sentenceDone ? (
-                <div className="mc-panel p-3 text-center" style={{ background: "rgba(46,90,26,0.9)" }}>
+                <div className="wc-panel p-3 text-center" style={{ background: "rgba(46,90,26,0.9)" }}>
                   <p className="font-display text-lg text-[#ffd83d] pixel-shadow">Quest complete! You are a word star!</p>
                   <p className="text-xs font-bold text-white/70 mt-1">Keep exploring — word chests are hiding out there.</p>
                 </div>
@@ -777,7 +782,7 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
                 />
               )
             ) : (
-              <div className="mc-panel p-3 text-center opacity-80" style={{ background: "rgba(20,22,32,0.9)" }}>
+              <div className="wc-panel p-3 text-center opacity-80" style={{ background: "rgba(20,22,32,0.9)" }}>
                 <p className="text-xs font-bold text-white/60">
                   Finish your {total} words to unlock the bonus sentence!
                 </p>

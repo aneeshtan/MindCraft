@@ -211,6 +211,32 @@ export const IconArrowUp = ({ size = 18, ...rest }: IconProps) => (
   </Svg>
 );
 
+export const IconWheat = ({ size = 18, empty = false, ...rest }: IconProps & { empty?: boolean }) => (
+  <Svg size={size} {...rest}>
+    <path
+      d="M12 21V9"
+      stroke={empty ? "#5a4a1a" : "#a68a2c"}
+      strokeWidth={2}
+    />
+    <path
+      d="M12 4l-3 3 3 2 3-2zM9 8l-3 3 3 2 3-2-3-2zM15 8l3 3-3 2-3-2 3-2z"
+      fill={empty ? "rgba(0,0,0,0.45)" : "#e8c93f"}
+      stroke={empty ? "#5a4a1a" : "#c9a82e"}
+      strokeWidth={1.2}
+      strokeLinejoin="round"
+    />
+  </Svg>
+);
+
+export const IconGamepad = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <rect x="2.5" y="8" width="19" height="10" rx="4" fill="#6ee7ff" stroke="#2f9494" strokeWidth={1.6} />
+    <path d="M7 10.5v5M4.5 13h5" stroke="#0e2a2a" strokeWidth={1.8} />
+    <circle cx="16" cy="11.5" r="1.1" fill="#0e2a2a" stroke="none" />
+    <circle cx="18.5" cy="14" r="1.1" fill="#0e2a2a" stroke="none" />
+  </Svg>
+);
+
 export const IconFriends = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
     <path d="M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11zM2.5 20v-1.6C2.5 15.9 5.4 14 9 14s6.5 1.9 6.5 4.4V20" />

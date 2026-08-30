@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, DROPS, HUNGER_VALUE } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -11,6 +11,9 @@ import { addPlaySeconds, playSecToday, loadStats, type Settings, DEFAULT_SETTING
 
 export interface HudData {
   hearts: number;
+  hunger: number;
+  treasureBearing: number | null;
+  treasureDist: number | null;
   day: number;
   hour: number;
   slot: number;
@@ -43,7 +46,10 @@ export interface EngineCallbacks {
   onChest: (key: string, x: number, y: number, z: number) => void;
   onLimitReached: () => void;
   onSunset: () => void;
-  onVillager?: () => void;
+  onTrader?: () => void;
+  onFarmGift?: (kind: "wool" | "egg" | "milk") => void;
+  onHorseTamed?: () => void;
+  onTrade?: () => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -90,6 +96,8 @@ interface Mob {
   attackCd: number;
   groanT: number;
   burnT: number;
+  /** seconds until this animal can give a resource again (shear/egg/milk); 0 = ready */
+  giveT: number;
 }
 
 interface Particle {
@@ -112,6 +120,8 @@ const BLOCK_PARTICLE_COLOR: Record<number, string> = {
 
 const DAY_LEN_DEFAULT = 20;
 const SAVE_KEY = "wc_world_v2";
+/** Seconds of safety after respawning, so you are never eaten as you land. */
+const RESPAWN_GRACE = 3;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -142,6 +152,7 @@ export class Engine {
   private jumpBuf = 0;
   private coyote = 0;
   private hearts = 10;
+  private hunger = 10;
   private invuln = 0;
   private dead = false;
   private playing = false;
@@ -186,8 +197,13 @@ export class Engine {
   private mobTex: MobTextures;
   private spawnT = 2;
   private pet: Mob | null = null;
+  private horse: Mob | null = null;
+  private riding = false;
   private chestGlow: THREE.Sprite;
   private chestScanT = 0;
+  private treasureTarget: THREE.Vector3 | null = null;
+  private treasureT = 0;
+  private cropScanT = 0;
   private anchorScanT = 0;
   private anchorCd = new Map<string, number>();
   private todayAnchors = new Set<string>();
@@ -212,7 +228,7 @@ export class Engine {
   private rockets: { pos: THREE.Vector3; vel: THREE.Vector3; fuse: number }[] = [];
   private chunkMeshKeys = new Set<string>();
   private sceneChunks = new Map<string, import("./world").ChunkMeshes>();
-  private villagerCd = 6;
+  private traderCd = 6;
 
   // session stats
   private blocksMined = 0;
@@ -366,6 +382,7 @@ export class Engine {
       this.inv = {
         [B.GRASS]: 20, [B.DIRT]: 20, [B.STONE]: 16, [B.SAND]: 12,
         [B.LOG]: 8, [B.PLANK]: 12, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
+        [B.SEED]: 3,
       };
     }
   }
@@ -379,7 +396,7 @@ export class Engine {
     this.mobsDefeated = 0;
     this.chestsOpenedSession = 0;
     this.limitFired = false;
-    this.spawnVillager();
+    this.spawnTrader();
     this.requestLock();
   }
 
@@ -393,6 +410,18 @@ export class Engine {
     this.resetPlayer();
     this.dead = false;
     this.hearts = 10;
+    this.hunger = 10;
+    // Whatever poofed you must not still be standing on the spawn point. Clear
+    // the zombies out and hand back a few seconds of safety, or one bad night
+    // becomes a respawn loop the player cannot escape. They come back with the
+    // next spawn tick, far enough away to run from.
+    this.mobs = this.mobs.filter((m) => {
+      if (m.kind !== "zombie") return true;
+      this.scene.remove(m.group);
+      return false;
+    });
+    this.invuln = RESPAWN_GRACE;
+    this.hudT = 1; // push the refilled hearts on the next frame, not up to 250ms later
   }
 
   requestLock(): void {
@@ -467,6 +496,10 @@ export class Engine {
 
   breakBlock(): void {
     if (this.dead || this.paused) return;
+    // Attacking a nearby, faced mob always takes priority over mining — this must not
+    // depend on the swing also landing on a block, otherwise a zombie chased across open
+    // ground (nothing within reach behind it) can never actually be hit back.
+    if (this.pokeMobs()) return;
     const hit = this.raycast(6);
     if (!hit) {
       // A tap that hits nothing — sky, open water, too far away — used to be
@@ -490,34 +523,40 @@ export class Engine {
     }
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
-    this.inv[id] = (this.inv[id] ?? 0) + 1;
+    const drop = DROPS[id];
+    const dropId = drop ? drop[0] : id;
+    const dropN = drop ? drop[1] : 1;
+    this.inv[dropId] = (this.inv[dropId] ?? 0) + dropN;
+    if (id === B.WHEAT_2 && Math.random() < 0.5) this.inv[B.SEED] = (this.inv[B.SEED] ?? 0) + 1;
+    if (id === B.LEAVES && Math.random() < 0.15) this.inv[B.APPLE] = (this.inv[B.APPLE] ?? 0) + 1;
     this.blocksMined++;
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
-    // attacking a mob with the same gesture
-    this.pokeMobs();
   }
 
-  private pokeMobs(): void {
+  /** Attack whatever mob (if any) is close and faced. Returns true if it hit something,
+   *  so the caller knows the swing landed on a mob rather than a block. */
+  private pokeMobs(): boolean {
     const dir = this.lookDir();
     for (const m of this.mobs) {
       const d = m.group.position.clone().sub(this.pos).setY(0);
       if (d.length() > 3) continue;
       const look = dir.clone().setY(0).normalize();
       if (d.normalize().dot(look) > 0.55) {
-        if (m.kind === "villager") {
+        if (m.kind === "trader") {
           sfx.pop();
-          this.villagerCd = 0.5;
-          return;
+          this.traderCd = 0.5;
+          return true;
         }
         m.hp -= 1;
         m.vel.add(look.multiplyScalar(4)).setY(3);
         sfx.hitMob();
         this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, "#b8e8a0", 8, 2.6);
         if (m.hp <= 0) this.killMob(m, true);
-        return;
+        return true;
       }
     }
+    return false;
   }
 
   useAction(): void {
@@ -539,6 +578,113 @@ export class Engine {
         this.burst(this.pet.group.position.x, this.pet.group.position.y + 1, this.pet.group.position.z, "#ff8ab0", 10, 2.2);
         return;
       }
+    }
+    // shear / collect from a nearby farm animal (non-lethal — this never routes through pokeMobs).
+    // Gated on both distance AND facing direction, exactly like pokeMobs() — otherwise any animal
+    // that happens to wander within range hijacks every "use" tap, including placing blocks.
+    const lookDir = this.lookDir().setY(0).normalize();
+    for (const m of this.mobs) {
+      if (m.kind !== "sheep" && m.kind !== "chicken" && m.kind !== "cow") continue;
+      const toMob = m.group.position.clone().sub(this.pos).setY(0);
+      if (toMob.length() >= 2.4) continue;
+      if (toMob.normalize().dot(lookDir) <= 0.4) continue;
+      const gift =
+        m.kind === "sheep" ? ([B.WOOL, "wool", "Got some wool!", "#f2efe6", 45, () => sfx.baa()] as const)
+        : m.kind === "chicken" ? ([B.EGG, "egg", "Found an egg!", "#f5f0dc", 30, () => sfx.cluck()] as const)
+        : ([B.MILK, "milk", "Got some milk!", "#ffffff", 60, () => sfx.moo()] as const);
+      const [itemId, kind, msg, color, cooldown, sound] = gift;
+      if (m.giveT > 0) {
+        this.cb.onToast("Not yet!", "This animal needs a little rest first.", "info");
+        sfx.click();
+        return;
+      }
+      m.giveT = cooldown;
+      this.inv[itemId] = (this.inv[itemId] ?? 0) + 1;
+      sound();
+      this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, color, 10, 2.4);
+      this.cb.onToast(msg, "", "info");
+      this.cb.onFarmGift?.(kind);
+      return;
+    }
+    // dismount, or tame/mount a nearby horse
+    if (this.riding) {
+      this.riding = false;
+      sfx.pop();
+      this.cb.onToast("Hopped off!", "", "info");
+      return;
+    }
+    for (const m of this.mobs) {
+      if (m.kind !== "horse") continue;
+      const toMob = m.group.position.clone().sub(this.pos).setY(0);
+      if (toMob.length() >= 2.6) continue;
+      if (toMob.normalize().dot(lookDir) <= 0.4) continue;
+      if (m === this.horse) {
+        this.riding = true;
+        sfx.neigh();
+        this.cb.onToast("Giddy up!", "Tap again to hop off.", "info");
+        return;
+      }
+      if (this.horse) {
+        this.cb.onToast("Already have a horse!", "Only one horse buddy at a time.", "info");
+        return;
+      }
+      const wheat = this.inv[B.WHEAT] ?? 0;
+      if (wheat <= 0) {
+        this.cb.onToast("It's hungry!", "Feed it wheat to make it your friend.", "info");
+        sfx.click();
+        return;
+      }
+      this.inv[B.WHEAT] = wheat - 1;
+      this.horse = m;
+      sfx.heart();
+      this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, "#ffe98a", 12, 2.6);
+      this.cb.onToast("You tamed a horse!", "Tap it again to hop on and ride!", "award");
+      this.cb.onHorseTamed?.();
+      return;
+    }
+    // talk to a nearby trader to trade
+    for (const m of this.mobs) {
+      if (m.kind !== "trader") continue;
+      const toMob = m.group.position.clone().sub(this.pos).setY(0);
+      if (toMob.length() >= 2.6) continue;
+      if (toMob.normalize().dot(lookDir) <= 0.4) continue;
+      sfx.pop();
+      this.cb.onTrade?.();
+      return;
+    }
+    // plant a seed on grass, dirt, or farmland — seeds are never placed as a
+    // generic world block, so every path below returns rather than falling
+    // through to placeBlock()
+    if (this.hotbar[this.slot] === B.SEED) {
+      const soil = hit ? this.world.getBlockGen(hit.x, hit.y, hit.z) : B.AIR;
+      if (hit && hit.n && (soil === B.GRASS || soil === B.DIRT || soil === B.FARMLAND)) {
+        const tx = hit.x + hit.n[0];
+        const ty = hit.y + hit.n[1];
+        const tz = hit.z + hit.n[2];
+        const above = ty >= 1 && ty < H ? this.world.getBlockGen(tx, ty, tz) : -1;
+        if (above === B.AIR) {
+          const seeds = this.inv[B.SEED] ?? 0;
+          if (seeds <= 0) {
+            this.cb.onToast("No seeds left", "Harvest ripe wheat to get more.", "info");
+            sfx.click();
+            return;
+          }
+          this.inv[B.SEED] = seeds - 1;
+          if (soil !== B.FARMLAND) {
+            this.world.setBlock(hit.x, hit.y, hit.z, B.FARMLAND);
+            this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.FARMLAND);
+          }
+          this.world.setBlock(tx, ty, tz, B.WHEAT_0);
+          this.cb.onLocalBlock?.(tx, ty, tz, B.WHEAT_0);
+          sfx.place();
+          this.burst(tx + 0.5, ty + 0.3, tz + 0.5, "#4c9128", 8, 2);
+          this.cb.onToast("Planted a seed!", "Come back later to see it grow.", "info");
+          return;
+        }
+      }
+      this.cb.onToast("Can't plant there", "Aim at grass or dirt with open sky above.", "info");
+      sfx.click();
+      return;
     }
     this.placeBlock();
   }
@@ -588,6 +734,7 @@ export class Engine {
     this.burst(x + 0.5, y + 0.8, z + 0.5, "#ffd83d", 26, 4.5);
     this.burst(x + 0.5, y + 1.2, z + 0.5, "#ffffff", 12, 3);
     this.launchFireworks(2);
+    if (!this.applyingRemote) this.rollTreasureMap();
   }
 
   craft(needs: [number, number][], gives: [number, number]): boolean {
@@ -638,6 +785,7 @@ export class Engine {
           dayFrac: this.dayFrac,
           day: this.day,
           hearts: this.hearts,
+          hunger: this.hunger,
           pos: [this.pos.x, this.pos.y, this.pos.z],
           yaw: this.yaw,
           pitch: this.pitch,
@@ -660,6 +808,7 @@ export class Engine {
       this.dayFrac = o.dayFrac;
       this.day = o.day;
       this.hearts = o.hearts ?? 10;
+      this.hunger = o.hunger ?? 10;
       this.pos.set(o.pos[0], o.pos[1], o.pos[2]);
       this.yaw = o.yaw;
       this.pitch = o.pitch;
@@ -685,6 +834,10 @@ export class Engine {
     this.mobs.forEach((m) => this.scene.remove(m.group));
     this.mobs = [];
     this.pet = null;
+    this.horse = null;
+    this.riding = false;
+    this.treasureTarget = null;
+    this.treasureT = 0;
     this.world.disposeAll();
   }
 
@@ -695,6 +848,7 @@ export class Engine {
     this.dayFrac = 0.03;
     this.day = 1;
     this.hearts = 10;
+    this.hunger = 10;
     this.inv = {};
     this.giveStarterInv();
     this.slot = 0;
@@ -741,10 +895,11 @@ export class Engine {
     }
     if (e.code.startsWith("Digit")) {
       const n = parseInt(e.code.slice(5), 10);
-      // keys 1-9 -> slots 0-8, and 0 reaches the 10th slot (Ladder)
+      // keys 1-9 -> slots 0-8, 0 -> slot 9 (Ladder), - -> slot 10 (Seed)
       if (n >= 1 && n <= 9) this.selectSlot(n - 1);
       else if (n === 0) this.selectSlot(9);
     }
+    if (e.code === "Minus") this.selectSlot(10);
     if (e.code === "KeyE") this.cb.onEKey();
     if (e.code === "KeyP" || e.code === "Escape") {
       if (e.code === "KeyP") this.cb.onPauseKey();
@@ -902,7 +1057,7 @@ export class Engine {
     const m: Mob = {
       group, kind, vel: new THREE.Vector3(), hp: kind === "zombie" ? 4 : 99, h: ud.h, radius: ud.radius,
       parts: ud.parts, timer: Math.random() * 3, dir: Math.random() * Math.PI * 2, moving: false,
-      attackCd: 0, groanT: 3 + Math.random() * 5, burnT: 0,
+      attackCd: 0, groanT: 3 + Math.random() * 5, burnT: 0, giveT: 0,
     };
     this.mobs.push(m);
     return m;
@@ -915,10 +1070,10 @@ export class Engine {
     this.cb.onToast("Bunny Buddy", "Your new friend hops along with you!", "award");
   }
 
-  private spawnVillager(): void {
-    if (this.mobs.some((m) => m.kind === "villager")) return;
+  private spawnTrader(): void {
+    if (this.mobs.some((m) => m.kind === "trader")) return;
     const a = Math.random() * Math.PI * 2;
-    this.addMob("villager", this.pos.x + Math.cos(a) * 5, this.pos.y + 1, this.pos.z + Math.sin(a) * 5);
+    this.addMob("trader", this.pos.x + Math.cos(a) * 5, this.pos.y + 1, this.pos.z + Math.sin(a) * 5);
   }
 
   private killMob(m: Mob, byPlayer: boolean): void {
@@ -934,6 +1089,10 @@ export class Engine {
       sfx.pop();
     }
     if (this.pet === m) this.pet = null;
+    if (this.horse === m) {
+      this.horse = null;
+      this.riding = false;
+    }
   }
 
   private updateMobs(dt: number, dayT: number): void {
@@ -945,10 +1104,10 @@ export class Engine {
       this.spawnT = 3;
       const night = dayT < 0.35;
       const zombies = this.mobs.filter((m) => m.kind === "zombie").length;
-      const animals = this.mobs.filter((m) => m.kind !== "zombie" && m !== this.pet).length;
+      const animals = this.mobs.filter((m) => m.kind !== "zombie" && m !== this.pet && m !== this.horse).length;
       if (night && zombiesOn && zombies < 4) this.spawnMobAt("zombie");
       if (!night && zombies === 0 && animals < 5 && Math.random() < 0.7) {
-        const kinds: MobKind[] = ["sheep", "pig", "chicken"];
+        const kinds: MobKind[] = ["sheep", "pig", "chicken", "cow", "horse"];
         this.spawnMobAt(kinds[Math.floor(Math.random() * kinds.length)]);
       }
     }
@@ -974,6 +1133,7 @@ export class Engine {
       m.attackCd -= dt;
       m.timer -= dt;
       m.groanT -= dt;
+      if (m.giveT > 0) m.giveT -= dt;
 
       if (m.kind === "zombie") {
         if (m.groanT <= 0) {
@@ -1008,7 +1168,7 @@ export class Engine {
           m.vel.x = 0;
           m.vel.z = 0;
         }
-      } else if (m.kind === "villager") {
+      } else if (m.kind === "trader") {
         // gentle wanderer; stays near you and chats when you come close
         m.timer -= dt;
         if (m.timer <= 0) {
@@ -1024,10 +1184,10 @@ export class Engine {
           p.set(this.pos.x + 4, this.pos.y + 1, this.pos.z + 4);
           m.vel.set(0, 0, 0);
         }
-        this.villagerCd -= dt;
-        if (dd < 4.5 && this.villagerCd <= 0) {
-          this.villagerCd = 18;
-          this.cb.onVillager?.();
+        this.traderCd -= dt;
+        if (dd < 4.5 && this.traderCd <= 0) {
+          this.traderCd = 18;
+          this.cb.onTrader?.();
         }
       } else if (m.kind === "bunny") {
         // pet follows the player with cute hops
@@ -1052,8 +1212,33 @@ export class Engine {
           m.vel.z = 0;
           m.moving = false;
         }
+      } else if (m.kind === "horse" && m === this.horse && this.riding) {
+        // ridden: snapped directly under the player each frame, no independent physics
+        const back = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).multiplyScalar(0.2);
+        p.set(this.pos.x + back.x, this.pos.y, this.pos.z + back.z);
+        m.group.rotation.y = this.yaw;
+        m.vel.set(0, 0, 0);
+        continue;
+      } else if (m.kind === "horse" && m === this.horse) {
+        // tamed but on foot: follows like the bunny, never despawns
+        const d = new THREE.Vector3(this.pos.x - p.x, 0, this.pos.z - p.z);
+        const dist = d.length();
+        if (dist > 8) {
+          p.copy(this.pos).add(new THREE.Vector3(2, 0.5, 2));
+          m.vel.set(0, 0, 0);
+        } else if (dist > 3) {
+          d.normalize();
+          m.vel.x = d.x * 3.8;
+          m.vel.z = d.z * 3.8;
+          m.dir = Math.atan2(d.x, d.z);
+          m.moving = true;
+        } else {
+          m.vel.x = 0;
+          m.vel.z = 0;
+          m.moving = false;
+        }
       } else {
-        // farm animals wander
+        // farm animals (and wild, not-yet-tamed horses) wander and despawn at night
         if (m.timer <= 0) {
           m.timer = 2.5 + Math.random() * 4;
           m.dir = Math.random() * Math.PI * 2;
@@ -1061,6 +1246,8 @@ export class Engine {
           if (distP < 16) {
             if (m.kind === "sheep") sfx.baa();
             else if (m.kind === "pig") sfx.oink();
+            else if (m.kind === "cow") sfx.moo();
+            else if (m.kind === "horse") sfx.neigh();
             else sfx.cluck();
           }
         }
@@ -1281,6 +1468,43 @@ export class Engine {
     }
   }
 
+  // ---------------- farming ----------------
+  private updateCrops(dt: number): void {
+    this.cropScanT -= dt;
+    if (this.cropScanT > 0) return;
+    this.cropScanT = 4;
+    const px = Math.floor(this.pos.x);
+    const pz = Math.floor(this.pos.z);
+    for (let dx = -8; dx <= 8; dx++) {
+      for (let dz = -8; dz <= 8; dz++) {
+        for (let dy = -3; dy <= 3; dy++) {
+          const x = px + dx;
+          const y = Math.floor(this.pos.y) + dy;
+          const z = pz + dz;
+          const id = this.world.getBlock(x, y, z);
+          if (id !== B.WHEAT_0 && id !== B.WHEAT_1) continue;
+          if (Math.random() >= 0.35) continue;
+          const next = id === B.WHEAT_0 ? B.WHEAT_1 : B.WHEAT_2;
+          this.world.setBlock(x, y, z, next);
+          this.cb.onLocalBlock?.(x, y, z, next);
+        }
+      }
+    }
+  }
+
+  eat(blockId: number): boolean {
+    const count = this.inv[blockId] ?? 0;
+    const value = HUNGER_VALUE[blockId];
+    if (count <= 0 || !value) return false;
+    this.inv[blockId] = count - 1;
+    this.hunger = Math.min(10, this.hunger + value);
+    if (this.hearts > 0 && this.hearts < 10) this.hearts = Math.min(10, this.hearts + 1);
+    sfx.munch();
+    this.burst(this.pos.x, this.pos.y + 1.3, this.pos.z, "#ffe98a", 8, 2);
+    this.cb.onToast("Yum!", "", "info");
+    return true;
+  }
+
   // ---------------- discovery scanner ----------------
   private updateDiscovery(dt: number): void {
     this.anchorScanT -= dt;
@@ -1311,6 +1535,7 @@ export class Engine {
           else if (id === B.GOLD || id === B.GOLDORE) found.add("gold");
           else if (id === B.DIAMOND || id === B.GEM || id === B.CRYSTAL) found.add("diamond");
           else if (id === B.CHEST) found.add("box");
+          else if (id === B.BED) found.add("bed");
           else if (id === B.PLANK) planks++;
         }
     if (planks >= 4) found.add("house");
@@ -1319,10 +1544,11 @@ export class Engine {
     for (const m of this.mobs) {
       const d = m.group.position.distanceTo(this.pos);
       if (d >= 6) continue;
-      if (m.kind === "sheep" || m.kind === "pig" || m.kind === "chicken") found.add(m.kind);
+      if (m.kind === "sheep" || m.kind === "pig" || m.kind === "chicken" || m.kind === "cow" || m.kind === "horse")
+        found.add(m.kind);
       else if (m.kind === "bunny") found.add("bunny");
       else if (m.kind === "zombie") found.add("zombie");
-      else if (m.kind === "villager") found.add("friend");
+      else if (m.kind === "trader") found.add("friend");
     }
     const elev = Math.sin(this.dayFrac * Math.PI * 2);
     if (this.pitch < -0.55) {
@@ -1344,36 +1570,60 @@ export class Engine {
     }
   }
 
-  private updateChestGlow(dt: number): void {
-    this.chestScanT -= dt;
-    if (this.chestScanT <= 0) {
-      this.chestScanT = 2;
-      let best: THREE.Vector3 | null = null;
-      let bestD = 26;
-      const px = Math.floor(this.pos.x);
-      const py = Math.floor(this.pos.y);
-      const pz = Math.floor(this.pos.z);
-      for (let dx = -10; dx <= 10; dx += 1)
-        for (let dz = -10; dz <= 10; dz += 1)
-          for (let dy = -6; dy <= 6; dy += 1) {
-            const x = px + dx;
-            const y = py + dy;
-            const z = pz + dz;
-            if (this.world.getBlock(x, y, z) === B.CHEST) {
-              const key = `${x},${y},${z}`;
-              if (this.world.opened.has(key)) continue;
-              const d = Math.hypot(dx, dy, dz);
-              if (d < bestD) {
-                bestD = d;
-                best = new THREE.Vector3(x + 0.5, y + 1, z + 0.5);
-              }
+  /** Nearest unopened chest within `range` blocks (XZ), searching only
+   *  already-loaded chunks (world.getBlock never generates new ones). */
+  private findNearestChest(range: number): THREE.Vector3 | null {
+    let best: THREE.Vector3 | null = null;
+    let bestD = Infinity;
+    const px = Math.floor(this.pos.x);
+    const py = Math.floor(this.pos.y);
+    const pz = Math.floor(this.pos.z);
+    for (let dx = -range; dx <= range; dx += 1)
+      for (let dz = -range; dz <= range; dz += 1)
+        for (let dy = -6; dy <= 6; dy += 1) {
+          const x = px + dx;
+          const y = py + dy;
+          const z = pz + dz;
+          if (this.world.getBlock(x, y, z) === B.CHEST) {
+            const key = `${x},${y},${z}`;
+            if (this.world.opened.has(key)) continue;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < bestD) {
+              bestD = d;
+              best = new THREE.Vector3(x + 0.5, y + 1, z + 0.5);
             }
           }
+        }
+    return best;
+  }
+
+  /** After opening a chest, sometimes a map to another nearby chest falls out —
+   *  drives the on-screen compass arrow until it expires or a chest is opened. */
+  private rollTreasureMap(): void {
+    if (Math.random() > 0.55) return;
+    const target = this.findNearestChest(30);
+    if (!target) return;
+    this.treasureTarget = target;
+    this.treasureT = 90;
+    this.chestScanT = 0;
+    sfx.chime();
+    this.cb.onToast("A torn map falls out!", "It shows another chest nearby — follow the arrow!", "award");
+  }
+
+  private updateChestGlow(dt: number): void {
+    this.chestScanT -= dt;
+    if (this.treasureT > 0) this.treasureT = Math.max(0, this.treasureT - dt);
+    if (this.chestScanT <= 0) {
+      this.chestScanT = 2;
+      const hunting = this.treasureT > 0;
+      const best = this.findNearestChest(hunting ? 30 : 10);
       if (best) {
-        this.chestGlow.visible = true;
+        this.chestGlow.visible = best.distanceTo(this.pos) < 26;
         this.chestGlow.position.copy(best);
+        if (hunting) this.treasureTarget = best;
       } else {
         this.chestGlow.visible = false;
+        if (hunting) this.treasureTarget = null;
       }
     }
     if (this.chestGlow.visible) {
@@ -1437,7 +1687,7 @@ export class Engine {
       this.inWater = feetBlock === B.WATER;
       // checked at two heights so climbing stays continuous along a tall ladder
       this.onLadder = CLIMBABLE.has(feetBlock) || CLIMBABLE.has(chestBlock);
-      const speed = this.inWater ? 2.6 : 4.4;
+      const speed = this.riding ? 7.6 : this.inWater ? 2.6 : 4.4;
       this.vel.x = wx * speed;
       this.vel.z = wz * speed;
 
@@ -1514,8 +1764,12 @@ export class Engine {
       }
 
       this.invuln = Math.max(0, this.invuln - dt);
-      // gentle daytime regen
-      if (dayT > 0.7 && this.hearts > 0 && this.hearts < 10 && Math.random() < dt * 0.25) {
+      // Hunger drains very slowly (a full bar lasts roughly half an hour of
+      // play) and only gates healing below — it never damages or ends play,
+      // matching the game's no-fail-state design.
+      if (this.hunger > 0 && Math.random() < dt * (1 / 210)) this.hunger -= 1;
+      // gentle daytime regen — paused while hungry, so eating stays meaningful
+      if (dayT > 0.7 && this.hunger > 0 && this.hearts > 0 && this.hearts < 10 && Math.random() < dt * 0.25) {
         this.hearts = Math.min(10, this.hearts + 1);
         sfx.heart();
       }
@@ -1523,6 +1777,7 @@ export class Engine {
       this.updateMobs(dt, dayT);
       this.updateDiscovery(dt);
       this.updateChestGlow(dt);
+      if (!this.netGuest) this.updateCrops(dt);
       this.updateWeather(dt);
 
       // autosave
@@ -1535,7 +1790,7 @@ export class Engine {
       this.cb.onPose?.(this.pos.x, this.pos.y, this.pos.z, this.yaw, len > 0.1 && this.onGround, dt);
 
       // camera
-      this.camera.position.set(this.pos.x, this.pos.y + 1.62 + Math.sin(this.bobT) * 0.05, this.pos.z);
+      this.camera.position.set(this.pos.x, this.pos.y + (this.riding ? 2.45 : 1.62) + Math.sin(this.bobT) * 0.05, this.pos.z);
       this.camera.rotation.y = this.yaw;
       this.camera.rotation.x = this.pitch;
     } else if (titleMode) {
@@ -1617,8 +1872,21 @@ export class Engine {
       const hour = Math.floor((6 + this.dayFrac * 24) % 24);
       const phase: HudData["phase"] =
         elev < -0.02 ? "night" : elev > 0.3 ? "day" : this.prevElev > elev ? "sunset" : "morning";
+      let treasureBearing: number | null = null;
+      let treasureDist: number | null = null;
+      if (this.treasureT > 0 && this.treasureTarget) {
+        const fx = -Math.sin(this.yaw);
+        const fz = -Math.cos(this.yaw);
+        const dx = this.treasureTarget.x - this.pos.x;
+        const dz = this.treasureTarget.z - this.pos.z;
+        treasureDist = Math.hypot(dx, dz);
+        treasureBearing = Math.atan2(fx * dz - fz * dx, fx * dx + fz * dz);
+      }
       this.cb.onHud({
         hearts: this.hearts,
+        hunger: this.hunger,
+        treasureBearing,
+        treasureDist,
         day: this.day,
         hour,
         slot: this.slot,
