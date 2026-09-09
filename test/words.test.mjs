@@ -20,7 +20,7 @@ globalThis.window = globalThis;
 
 const out = path.join(mkdtempSync(path.join(tmpdir(), "wc-test-")), "words.mjs");
 execFileSync("npx", ["esbuild", "src/game/words.ts", "--bundle", "--format=esm", `--outfile=${out}`, "--log-level=error"], { stdio: "inherit" });
-const { getTodaySet, recordWord, getStats } = await import(out);
+const { getTodaySet, recordWord, getStats, resetProgress } = await import(out);
 
 const today = getTodaySet();
 const firstFive = today.words.filter((d) => d.isNew).map((d) => d.word.w);
@@ -53,5 +53,10 @@ if (other && other !== sample) {
 
 const stats = getStats();
 t.ok("stats persist after a successful say", stats.spoken >= 1);
+
+resetProgress();
+const afterReset = getTodaySet();
+t.ok("a parent reset starts today's quest over", afterReset.words.every((d) => !d.done));
+t.ok("a parent reset clears spoken progress", getStats().spoken === 0);
 
 await t.finish();

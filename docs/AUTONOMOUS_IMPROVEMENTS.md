@@ -34,7 +34,7 @@ SHARED SYSTEMS TESTED: blocks, words/progress, speech matching, world, net, brow
 ### Test results
 
 - `npx tsc --noEmit`
-- `npm test` (including browser suite when Chrome is present)
+- `npm test` (unit, net, world, browser, reconnect, and a headless play-through)
 - `npm run build`
 
 ### Parity changes

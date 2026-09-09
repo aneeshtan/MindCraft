@@ -310,6 +310,11 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  try {
+    localStorage.removeItem(`wc_day_${todayKey()}`);
+  } catch {
+    /* noop */
+  }
 }
 
 export function todayKey(): string {
