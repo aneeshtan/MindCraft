@@ -414,8 +414,14 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
           {touch ? (
             <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block. The name of the block you are looking at appears in the middle of the screen.</p>
           )}
+        </Section>
+        <Section title="Collect words">
+          <p>
+            Every block has an English name. Break grass, wood or a flower and the word pops up — listen, then look for
+            that word in your Word Adventure. Flowers can be picked too!
+          </p>
         </Section>
         <Section title="Word Adventure">
           <p>

@@ -419,7 +419,7 @@ function saveDayFlags(t: TodaySet): void {
   }
 }
 
-export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stats {
+export function recordWord(word: string, ok: boolean, _isNewToday: boolean): Stats {
   const s = loadStats();
   const key = todayKey();
   const p = s.profile[word] ?? { first: key, attempts: 0, success: 0, last: key, mastery: 0 };
@@ -433,7 +433,9 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
   }
   p.last = key;
   s.profile[word] = p;
-  if (ok && isNewToday) {
+  if (ok) {
+    // Mark any of today's words done — including Memory Booster reviews.
+    // (isNewToday used to gate this, so review words could never complete.)
     const t = getTodaySet();
     const dw = t.words.find((d) => d.word.w === word);
     if (dw) {

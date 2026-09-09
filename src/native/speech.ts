@@ -31,6 +31,7 @@ interface WordcraftSpeechPlugin {
   requestPermission(): Promise<{ granted: boolean }>;
   start(opts: { target?: string }): Promise<{ started: boolean }>;
   stop(): Promise<void>;
+  haptic(opts: { style?: string }): Promise<void>;
   addListener(
     event: "partial" | "final",
     cb: (data: { transcript: string }) => void
@@ -121,4 +122,9 @@ export function listenNative(opts: ListenOptions): ListenHandle {
       cleanup();
     },
   };
+}
+
+/** Light tap on mine/place. No-ops if the native plugin is missing. */
+export function nativeHaptic(style: "light" | "medium" | "heavy" = "light"): void {
+  Speech.haptic({ style }).catch(() => undefined);
 }

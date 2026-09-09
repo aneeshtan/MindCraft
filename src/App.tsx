@@ -63,6 +63,8 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [pickups, setPickups] = useState<{ id: number; word: string; label: string; emoji: string }[]>([]);
+  const pickupSeq = useRef(1);
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -228,6 +230,12 @@ export default function App() {
       onChest: (k, x, y, z) => actions.current.chest(k, x, y, z),
       onLimitReached: () => setLimitHit(true),
       onSunset: () => addToast("The sun is setting", "Silly zombies wake up soon — build a cozy house!", "warn"),
+      onCollect: (word, label, _first) => {
+        const emoji = WORDS.find((w) => w.w === word)?.emoji ?? "✨";
+        const id = pickupSeq.current++;
+        setPickups((p) => [...p.slice(-3), { id, word, label, emoji }]);
+        window.setTimeout(() => setPickups((p) => p.filter((x) => x.id !== id)), 1250);
+      },
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
@@ -651,6 +659,18 @@ export default function App() {
       )}
 
       <Toasts items={toasts} />
+
+      {/* collect-to-learn: the English name of whatever you just mined */}
+      {inGame && pickups.length > 0 && (
+        <div className="absolute left-1/2 top-[38%] -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none" style={{ zIndex: 32 }}>
+          {pickups.map((p) => (
+            <div key={p.id} className="anim-pickup mc-panel px-3 py-1.5 flex items-center gap-2" style={{ background: "rgba(16,18,26,0.92)" }}>
+              <span className="text-xl leading-none">{p.emoji}</span>
+              <span className="font-display text-lg text-[#ffd83d] pixel-shadow uppercase tracking-wide">{p.word}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* in-world word discovery */}
       {discovery && (

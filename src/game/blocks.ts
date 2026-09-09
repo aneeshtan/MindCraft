@@ -63,6 +63,40 @@ export const TILE = {
   LADDER: 29,
 } as const;
 
+// Spoken English word for a block — the short noun a child hears when they
+// collect it. Kept separate from BLOCK_NAME so the HUD can still say
+// "Golden Block" while the voice says "gold".
+export const LEARN_WORD: Record<number, string> = {
+  [B.GRASS]: "grass",
+  [B.DIRT]: "dirt",
+  [B.STONE]: "rock",
+  [B.SAND]: "sand",
+  [B.LOG]: "wood",
+  [B.LEAVES]: "leaf",
+  [B.PLANK]: "wood",
+  [B.COBBLE]: "rock",
+  [B.GLASS]: "glass",
+  [B.SNOW]: "snow",
+  [B.BRICK]: "brick",
+  [B.WATER]: "water",
+  [B.COAL]: "coal",
+  [B.IRON]: "iron",
+  [B.GOLDORE]: "gold",
+  [B.GEM]: "gem",
+  [B.GOLD]: "gold",
+  [B.FLOWER_R]: "flower",
+  [B.FLOWER_Y]: "flower",
+  [B.CHEST]: "box",
+  [B.LAMP]: "lamp",
+  [B.CRYSTAL]: "crystal",
+  [B.DIAMOND]: "diamond",
+  [B.LADDER]: "ladder",
+};
+
+export function learnWordFor(id: number): string | undefined {
+  return LEARN_WORD[id];
+}
+
 export const BLOCK_NAME: Record<number, string> = {
   [B.GRASS]: "Grass",
   [B.DIRT]: "Dirt",

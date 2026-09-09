@@ -2,6 +2,7 @@ import AVFoundation
 import Capacitor
 import Foundation
 import Speech
+import UIKit
 
 /// Speech recognition for Wordcraft.
 ///
@@ -22,7 +23,8 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise)
     ]
 
     private let audioEngine = AVAudioEngine()
@@ -145,6 +147,24 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func stop(_ call: CAPPluginCall) {
         finish(nil)
+        call.resolve()
+    }
+
+    /// Satisfying taps when a child mines or places a block. Web has no
+    /// equivalent — this is an iOS-native extra, not a parity requirement.
+    @objc func haptic(_ call: CAPPluginCall) {
+        let raw = call.getString("style") ?? "light"
+        let style: UIImpactFeedbackGenerator.FeedbackStyle
+        switch raw {
+        case "medium": style = .medium
+        case "heavy": style = .heavy
+        default: style = .light
+        }
+        DispatchQueue.main.async {
+            let gen = UIImpactFeedbackGenerator(style: style)
+            gen.prepare()
+            gen.impactOccurred()
+        }
         call.resolve()
     }
 

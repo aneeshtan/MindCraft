@@ -102,6 +102,15 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </button>
       </div>
 
+      {/* what you are looking at — reading practice without a quiz */}
+      {hud.lookName && (
+        <div className="absolute left-1/2 top-[44%] -translate-x-1/2">
+          <span className="mc-panel px-2.5 py-0.5 font-display text-[13px] sm:text-sm text-[#ffe9a8] pixel-shadow">
+            {hud.lookName}
+          </span>
+        </div>
+      )}
+
       {/* selected block name */}
       <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">
         <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[hotbar[hud.slot]]}</span>

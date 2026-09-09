@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, LEARN_WORD } from "./blocks";
+import { playHaptic } from "../native/haptics";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -21,6 +22,8 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  /** English name of the block under the crosshair, or null if aiming at sky. */
+  lookName: string | null;
 }
 
 export interface DeathStats {
@@ -44,6 +47,8 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  /** Mined a block: spoken English word, HUD label, first time this session. */
+  onCollect?: (word: string, label: string, first: boolean) => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -213,6 +218,9 @@ export class Engine {
   private chunkMeshKeys = new Set<string>();
   private sceneChunks = new Map<string, import("./world").ChunkMeshes>();
   private villagerCd = 6;
+  private lookName: string | null = null;
+  private heardWords = new Set<string>();
+  private targetBox: THREE.LineSegments | null = null;
 
   // session stats
   private blocksMined = 0;
@@ -318,6 +326,15 @@ export class Engine {
     this.scene.add(this.pPoints);
     this.scene.add(this.chestGlow);
 
+    const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1.02, 1.02, 1.02));
+    this.targetBox = new THREE.LineSegments(
+      edgeGeo,
+      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 })
+    );
+    this.targetBox.visible = false;
+    this.targetBox.frustumCulled = false;
+    this.scene.add(this.targetBox);
+
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("mousemove", this.onMouseMove);
@@ -356,6 +373,12 @@ export class Engine {
     window.removeEventListener("resize", this.onResize);
     window.removeEventListener("beforeunload", this.onUnload);
     this.world.disposeAll();
+    if (this.targetBox) {
+      this.scene.remove(this.targetBox);
+      this.targetBox.geometry.dispose();
+      (this.targetBox.material as THREE.Material).dispose();
+      this.targetBox = null;
+    }
     this.renderer.dispose();
   }
 
@@ -379,6 +402,7 @@ export class Engine {
     this.mobsDefeated = 0;
     this.chestsOpenedSession = 0;
     this.limitFired = false;
+    this.heardWords.clear();
     this.spawnVillager();
     this.requestLock();
   }
@@ -467,7 +491,7 @@ export class Engine {
 
   breakBlock(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "mine");
     if (!hit) {
       // A tap that hits nothing — sky, open water, too far away — used to be
       // totally silent, which reads as "the game is broken" rather than "aim
@@ -493,9 +517,24 @@ export class Engine {
     this.inv[id] = (this.inv[id] ?? 0) + 1;
     this.blocksMined++;
     sfx.breakBlock();
+    playHaptic("medium");
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
+    this.collectWord(id);
     // attacking a mob with the same gesture
     this.pokeMobs();
+  }
+
+  /** Name the block out loud the first time this session — collect → learn. */
+  private collectWord(id: number): void {
+    const word = LEARN_WORD[id];
+    const label = BLOCK_NAME[id];
+    if (!word || !label) return;
+    const first = !this.heardWords.has(word);
+    if (first) {
+      this.heardWords.add(word);
+      speak(word, { rate: 0.9 });
+    }
+    this.cb.onCollect?.(word, label, first);
   }
 
   private pokeMobs(): void {
@@ -522,7 +561,7 @@ export class Engine {
 
   useAction(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "mine");
     if (hit) {
       const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
       if (id === B.CHEST) {
@@ -545,7 +584,7 @@ export class Engine {
 
   placeBlock(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "place");
     if (!hit || !hit.n) {
       this.cb.onToast("Nothing to build on!", "Aim at a block, then try again.", "info");
       sfx.click();
@@ -576,6 +615,7 @@ export class Engine {
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
     sfx.place();
+    playHaptic("light");
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
 
@@ -595,7 +635,10 @@ export class Engine {
     for (const [id, n] of needs) this.inv[id] = (this.inv[id] ?? 0) - n;
     this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
     sfx.ding();
+    playHaptic("medium");
     this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
+    const made = LEARN_WORD[gives[0]] ?? BLOCK_NAME[gives[0]];
+    if (made) speak(made, { rate: 0.9 });
     return true;
   }
 
@@ -759,7 +802,7 @@ export class Engine {
     );
   }
 
-  private raycast(maxDist: number): { x: number; y: number; z: number; n: [number, number, number] } | null {
+  private raycast(maxDist: number, mode: "mine" | "place" | "look" = "mine"): { x: number; y: number; z: number; n: [number, number, number] } | null {
     const o = this.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
     const d = this.lookDir();
     let x = Math.floor(o.x);
@@ -776,9 +819,15 @@ export class Engine {
     let tMZ = tDZ === Infinity ? Infinity : (stepZ > 0 ? z + 1 - o.z : o.z - z) * tDZ;
     let n: [number, number, number] = [0, 0, 0];
     let t = 0;
+    const pass = (id: number): boolean => {
+      if (id === B.AIR) return true;
+      if (id === B.WATER) return mode !== "look";
+      if ((id === B.FLOWER_R || id === B.FLOWER_Y) && mode === "place") return true;
+      return false;
+    };
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (!pass(id)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1142,6 +1191,7 @@ export class Engine {
     this.invuln = 1.0;
     this.cb.onDamage();
     sfx.hurt();
+    playHaptic("heavy");
     if (this.hearts <= 0) this.die();
   }
 
@@ -1278,6 +1328,23 @@ export class Engine {
       }
       attr.needsUpdate = true;
       this.rain.position.set(this.pos.x, this.pos.y + 2, this.pos.z);
+    }
+  }
+
+  // ---------------- look-at (name the block under the crosshair) ----------------
+  private updateLook(): void {
+    const hit = this.raycast(6, "look");
+    if (!hit) {
+      this.lookName = null;
+      if (this.targetBox) this.targetBox.visible = false;
+      return;
+    }
+    const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
+    this.lookName = BLOCK_NAME[id] ?? LEARN_WORD[id] ?? null;
+    if (this.targetBox) {
+      const show = id !== B.AIR && id !== B.WATER;
+      this.targetBox.visible = show;
+      if (show) this.targetBox.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
     }
   }
 
@@ -1534,11 +1601,15 @@ export class Engine {
 
       this.cb.onPose?.(this.pos.x, this.pos.y, this.pos.z, this.yaw, len > 0.1 && this.onGround, dt);
 
+      this.updateLook();
+
       // camera
       this.camera.position.set(this.pos.x, this.pos.y + 1.62 + Math.sin(this.bobT) * 0.05, this.pos.z);
       this.camera.rotation.y = this.yaw;
       this.camera.rotation.x = this.pitch;
     } else if (titleMode) {
+      this.lookName = null;
+      if (this.targetBox) this.targetBox.visible = false;
       // cinematic orbit for the menu
       const t = performance.now() * 0.00012;
       const cx = this.pos.x + Math.cos(t) * 20;
@@ -1547,6 +1618,8 @@ export class Engine {
       this.camera.position.set(cx, cy, cz);
       this.camera.lookAt(this.pos.x, this.pos.y + 2, this.pos.z);
       this.updateMobs(dt, dayT);
+    } else if (this.targetBox) {
+      this.targetBox.visible = false;
     }
 
     if (this.remotes.size) this.updateRemotes(dt);
@@ -1629,6 +1702,7 @@ export class Engine {
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
+        lookName: this.playing && !this.paused ? this.lookName : null,
       });
     }
 

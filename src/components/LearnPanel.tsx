@@ -8,6 +8,7 @@ import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconChest
 import { Confetti } from "./Screens";
 import { isNative } from "../native/platform";
 import { listenNative, nativeSpeechAvailable } from "../native/speech";
+import { levenshtein, normWords, speechMatches } from "../game/speechMatch";
 
 // ---------- speech recognition helpers ----------
 type AnyRec = {
@@ -162,36 +163,7 @@ export function listenForSpeech(opts: {
   };
 }
 
-function norm(s: string): string[] {
-  return s.toLowerCase().replace(/[^a-z ]/g, " ").split(/\s+/).filter(Boolean);
-}
-
-function lev(a: string, b: string): number {
-  const m = a.length;
-  const n = b.length;
-  const dp = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
-  for (let i = 0; i <= m; i++) dp[i][0] = i;
-  for (let j = 0; j <= n; j++) dp[0][j] = j;
-  for (let i = 1; i <= m; i++)
-    for (let j = 1; j <= n; j++)
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return dp[m][n];
-}
-
-/** Generous matching — a 5-year-old is never told "wrong". */
-export function speechMatches(heard: string, target: string, tolerance: number): boolean {
-  const h = norm(heard);
-  const t = norm(target);
-  if (!t.length || !h.length) return false;
-  if (t.length === 1) {
-    const best = Math.min(...h.map((w) => lev(w, t[0])));
-    const allow = tolerance >= 2 ? 0 : tolerance === 1 ? 1 : 2;
-    return best <= allow;
-  }
-  const hit = t.filter((tw) => h.some((hw) => lev(hw, tw) <= (tolerance === 2 ? 0 : 1)));
-  if (tolerance === 2) return hit.length === t.length;
-  return hit.length >= Math.max(1, t.length - 1);
-}
+export { speechMatches } from "../game/speechMatch";
 
 // letter -> a rough phonetic spelling that a TTS voice reads as the letter's
 // *sound* ("t" -> "tuh") rather than its name ("t" -> "tee") — the building
@@ -536,8 +508,8 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
   };
 
   const evaluate = (heardText: string) => {
-    const h = norm(heardText);
-    const hit = words.filter((w) => h.some((hw) => lev(hw, norm(w)[0] ?? "") <= 1)).length;
+    const h = normWords(heardText);
+    const hit = words.filter((w) => h.some((hw) => levenshtein(hw, normWords(w)[0] ?? "") <= 1)).length;
     const ok = hit >= Math.max(1, Math.ceil(words.length * 0.6)) || speechMatches(heardText, sentence.s, tolerance);
     if (ok) {
       setStatus("success");

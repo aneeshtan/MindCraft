@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { sfx } from "../game/audio";
-import { IconArrowUp, IconRotate, IconStar } from "./icons";
+import { IconArrowUp, IconPick, IconRotate, IconStar } from "./icons";
 
 const STEPS = [
   {
@@ -14,6 +14,12 @@ const STEPS = [
     color: "#7dff8a",
     title: "Look",
     text: "Drag anywhere to look around",
+  },
+  {
+    Icon: IconPick,
+    color: "#ffb37a",
+    title: "Collect",
+    text: "The red pickaxe breaks blocks — each one teaches you its English name!",
   },
   {
     Icon: IconStar,
