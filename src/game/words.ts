@@ -358,17 +358,35 @@ export interface TodaySet {
 export function getTodaySet(): TodaySet {
   const s = loadStats();
   const key = todayKey();
+
+  // Once a day's lesson is dealt, lock it. Otherwise saying a word adds it to
+  // `learned` and the next shuffle would swap in five different "new" words,
+  // wiping the stars the child just earned.
+  try {
+    const raw = localStorage.getItem(`wc_day_${key}`);
+    if (raw) {
+      const o = JSON.parse(raw) as {
+        words?: { w: string; isNew?: boolean; done?: boolean }[];
+        flags?: Record<string, boolean>;
+        sentence?: boolean;
+      };
+      const restored = restoreTodayWords(o);
+      if (restored) {
+        return { key, words: restored, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+      }
+    }
+  } catch {
+    /* build a fresh lesson */
+  }
+
   const level = difficultyFor(s);
   const pool = seededShuffle(WORDS.filter((w) => w.level <= level), key);
   const fresh = pool.filter((w) => !s.learned.includes(w.w));
-  const day = s.days.includes(key);
-  const newWords = fresh.slice(0, 5);
-  const words: DailyWord[] = newWords.map((w) => ({ word: w, isNew: true, done: false }));
+  const words: DailyWord[] = fresh.slice(0, 5).map((w) => ({ word: w, isNew: true, done: false }));
   if (words.length < 5) {
     const backfill = pool.filter((w) => s.learned.includes(w.w)).slice(0, 5 - words.length);
     backfill.forEach((w) => words.push({ word: w, isNew: false, done: false }));
   }
-  // spaced repetition: 2 review words that are due
   const review = seededShuffle(
     s.learned.filter((w) => {
       const p = s.profile[w];
@@ -384,20 +402,35 @@ export function getTodaySet(): TodaySet {
     if (vw) words.push({ word: vw, isNew: false, done: false });
   });
 
-  // restore today's progress flags
-  const flagsKey = `wc_day_${key}`;
-  try {
-    const raw = localStorage.getItem(flagsKey);
-    if (raw) {
-      const o = JSON.parse(raw) as { flags: Record<string, boolean>; sentence: boolean };
-      words.forEach((d) => (d.done = !!o.flags[d.word.w]));
-      return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+  const today: TodaySet = { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  saveDayFlags(today);
+  return today;
+}
+
+function restoreTodayWords(o: {
+  words?: { w: string; isNew?: boolean; done?: boolean }[];
+  flags?: Record<string, boolean>;
+}): DailyWord[] | null {
+  if (Array.isArray(o.words) && o.words.length) {
+    const words: DailyWord[] = [];
+    for (const row of o.words) {
+      const vw = WORDS.find((x) => x.w === row.w);
+      if (vw) words.push({ word: vw, isNew: !!row.isNew, done: !!row.done });
     }
-  } catch {
-    /* fallthrough */
+    return words.length ? words : null;
   }
-  void day;
-  return { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  // older saves only stored a flags map, in insertion order of that day's words
+  if (o.flags && typeof o.flags === "object") {
+    const names = Object.keys(o.flags);
+    if (!names.length) return null;
+    const words: DailyWord[] = [];
+    names.forEach((w, i) => {
+      const vw = WORDS.find((x) => x.w === w);
+      if (vw) words.push({ word: vw, isNew: i < 5, done: !!o.flags![w] });
+    });
+    return words.length ? words : null;
+  }
+  return null;
 }
 
 function sentenceFor(key: string): SentenceDef {
@@ -410,6 +443,7 @@ function saveDayFlags(t: TodaySet): void {
     localStorage.setItem(
       `wc_day_${t.key}`,
       JSON.stringify({
+        words: t.words.map((d) => ({ w: d.word.w, isNew: d.isNew, done: d.done })),
         flags: Object.fromEntries(t.words.map((d) => [d.word.w, d.done])),
         sentence: t.sentenceDone,
       })

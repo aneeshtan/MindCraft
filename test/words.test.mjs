@@ -23,18 +23,26 @@ execFileSync("npx", ["esbuild", "src/game/words.ts", "--bundle", "--format=esm",
 const { getTodaySet, recordWord, getStats } = await import(out);
 
 const today = getTodaySet();
-t.ok("a new day has five new words", today.words.filter((d) => d.isNew).length === 5, `${today.words.length} total`);
+const firstFive = today.words.filter((d) => d.isNew).map((d) => d.word.w);
+t.ok("a new day has five new words", firstFive.length === 5, `${today.words.length} total`);
 t.ok("none of today's words start done", today.words.every((d) => !d.done));
 
 const sample = today.words[0].word.w;
-// The old bug: review / discovery with isNewToday=false never set done.
+// isNewToday=false is how discovery/reviews used to skip the done flag.
 const after = recordWord(sample, true, false);
 t.ok("saying a word counts it as spoken", after.spoken === 1);
 t.ok("saying a word adds it to learned", after.learned.includes(sample));
 
 const again = getTodaySet();
+const stillFive = again.words.filter((d) => d.isNew).map((d) => d.word.w);
+t.ok(
+  "today's five words stay the same after a success",
+  JSON.stringify(stillFive) === JSON.stringify(firstFive),
+  stillFive.join(",")
+);
 const marked = again.words.find((d) => d.word.w === sample);
 t.ok("the word is marked done even when recorded as a review", !!marked && marked.done === true);
+t.ok("exactly one new word is done", again.words.filter((d) => d.isNew && d.done).length === 1);
 
 const other = today.words[1]?.word.w;
 if (other && other !== sample) {

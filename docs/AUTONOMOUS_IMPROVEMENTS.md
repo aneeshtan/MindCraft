@@ -15,6 +15,7 @@ SHARED SYSTEMS TESTED: blocks, words/progress, speech matching, world, net, brow
 - P1 [SHARED] Mining a block never taught its English name — collect did not reinforce vocabulary.
 - P1 [SHARED] Flowers could not be picked (raycast skipped them), even though "flower" is a level-1 world word.
 - P1 [SHARED] Review / Memory Booster words never marked done when spoken (`recordWord` only flagged `isNewToday`).
+- P1 [SHARED] Completing a daily word added it to `learned`, which reshuffled today's five words and wiped quest stars.
 - P2 [SHARED] No on-screen name for the block under the crosshair (harder to read while exploring).
 - P2 [IOS] No haptic feedback on mine / place / damage.
 - P3 [SHARED] Speech matching and daily-word progress had no unit tests.
@@ -25,6 +26,7 @@ SHARED SYSTEMS TESTED: blocks, words/progress, speech matching, world, net, brow
 - Flowers are pickable; look-at HUD shows the block name (Water, Wood, Flower, …).
 - Crafting speaks the result noun.
 - `recordWord` marks any of today's words done, including reviews.
+- Today's five words are locked in `localStorage` so a success no longer reshuffles the quest.
 - iOS: `WordcraftSpeechPlugin.haptic` + `src/native/haptics.ts` (UIImpactFeedbackGenerator). Web uses a short vibrate where the browser allows it.
 - Tests: `test/speech.test.mjs`, `test/words.test.mjs`, `test/blocks.test.mjs`.
 - Onboarding / How to Play mention collecting words from blocks.
