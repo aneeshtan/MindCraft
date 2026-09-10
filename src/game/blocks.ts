@@ -63,6 +63,31 @@ export const TILE = {
   LADDER: 29,
 } as const;
 
+/** True for anything the pickaxe / place-ray should stop on. Flowers used to
+ *  be skipped, so kids walked through them and could never collect the word. */
+export function isTargetable(id: number): boolean {
+  return id !== B.AIR && id !== B.WATER;
+}
+
+/** Short spoken English for a block — used when looking at or picking it. */
+export const LOOK_WORD: Record<number, string> = {
+  [B.GRASS]: "grass",
+  [B.DIRT]: "dirt",
+  [B.STONE]: "rock",
+  [B.SAND]: "sand",
+  [B.LOG]: "wood",
+  [B.LEAVES]: "leaf",
+  [B.SNOW]: "snow",
+  [B.WATER]: "water",
+  [B.GOLD]: "gold",
+  [B.GOLDORE]: "gold",
+  [B.LAMP]: "lamp",
+  [B.FLOWER_R]: "flower",
+  [B.FLOWER_Y]: "flower",
+  [B.CHEST]: "box",
+  [B.PLANK]: "wood",
+};
+
 export const BLOCK_NAME: Record<number, string> = {
   [B.GRASS]: "Grass",
   [B.DIRT]: "Dirt",
@@ -198,4 +223,7 @@ export const RECIPES: Recipe[] = [
   { name: "Bricks", icon: B.BRICK, needs: [[B.STONE, 4]], gives: [B.BRICK, 4] },
   { name: "Star Lamp", icon: B.LAMP, needs: [[B.GEM, 1], [B.GLASS, 4]], gives: [B.LAMP, 2] },
   { name: "Ladder", icon: B.LADDER, needs: [[B.PLANK, 2]], gives: [B.LADDER, 3] },
+  // Coal is mined but was a dead end — this lets kids turn a spoken "lamp"
+  // hunt into something they can actually craft from what they dig up.
+  { name: "Camp Lamp", icon: B.LAMP, needs: [[B.COAL, 1], [B.PLANK, 2]], gives: [B.LAMP, 1] },
 ];

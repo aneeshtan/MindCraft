@@ -5,8 +5,10 @@ import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
-  resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
+  resetProgress, completePlayWord, todayKey, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { todaysQuest, isFetchDone, countHeld } from "./game/quests";
+import { haptic } from "./native/haptics";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -63,6 +65,7 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [fetchTick, setFetchTick] = useState(0);
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -169,6 +172,8 @@ export default function App() {
     openPause: () => undefined as void,
     anchor: (_a: string) => undefined as void,
     chest: (_k: string, _x: number, _y: number, _z: number) => undefined as void,
+    villager: () => undefined as void,
+    pickup: (_id: number, _name: string, _word: string) => undefined as void,
   });
   actions.current.openLearn = () => {
     initAudio();
@@ -187,6 +192,43 @@ export default function App() {
       sfx.pop();
       setDiscovery({ word: cand.word, isNew: cand.isNew });
     }
+  };
+  actions.current.pickup = (_id, name, word) => {
+    addToast(`You picked ${name}!`, word ? `That is called ${word}.` : "Nice find!", "info");
+    if (word) speak(word);
+    haptic("light");
+  };
+  actions.current.villager = () => {
+    const result = engineRef.current?.talkToFriend();
+    if (result && result.kind !== "chat") {
+      setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: result.text }));
+      speak(result.text);
+      if (result.kind === "thanks" && result.word) {
+        haptic("success");
+        const s1 = completePlayWord(result.word);
+        const newly = findNewAchievements(s1);
+        if (newly.length) grant(newly, s1);
+        else setStats(s1);
+        refreshToday();
+        setFetchTick((n) => n + 1);
+        addToast("Friend gift!", result.rewardName ? `You got ${result.rewardName}!` : "Thank you!", "award");
+      }
+      return;
+    }
+    const t = ctx.current.today;
+    const done = t.words.filter((d) => d.done).length;
+    const total = t.words.length;
+    const lines = [
+      `Hi! You said ${done} of ${total} words today!`,
+      "Say a word and I'll make fireworks!",
+      "Glowing chests hide word treasure!",
+      "Zombies are scared of the sun. Silly, right?",
+      "Build me a house! I love blocks!",
+      "Find a tree and tell me what it is!",
+    ];
+    const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
+    setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
+    speak(pick);
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
     const c = ctx.current;
@@ -231,22 +273,8 @@ export default function App() {
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
-      onVillager: () => {
-        const t = ctx.current.today;
-        const done = t.words.filter((d) => d.done).length;
-        const total = t.words.length;
-        const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
-          "Glowing chests hide word treasure!",
-          "Zombies are scared of the sun. Silly, right?",
-          "Build me a house! I love blocks!",
-          "Find a tree and tell me what it is!",
-        ];
-        const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
-        speak(pick);
-      },
+      onPickup: (id, name, word) => actions.current.pickup(id, name, word),
+      onVillager: () => actions.current.villager(),
     });
     engineRef.current = eng;
     eng.init();
@@ -537,6 +565,7 @@ export default function App() {
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
+    setFetchTick((n) => n + 1);
     addToast("Progress reset", "A fresh start for a new word hunter!", "info");
   };
 
@@ -562,6 +591,15 @@ export default function App() {
   // ---------- derived ----------
   const hotbar = useMemo(() => hotbarFor(stats.claimed), [stats.claimed]);
   const icons = useMemo(() => hotbar.map((id) => getBlockIcon(id)), [hotbar]);
+  const pickupIcon = hud?.pickupId != null ? getBlockIcon(hud.pickupId) : undefined;
+  const fetchInfo = useMemo(() => {
+    const day = todayKey();
+    const quest = todaysQuest(day);
+    const have = countHeld(hud?.inv ?? {}, quest.blocks);
+    return { quest, have, done: isFetchDone(day) };
+    // fetchTick refreshes after a delivery; hud.inv tracks gathering
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hud?.inv, fetchTick]);
   const news = today.words.filter((d) => d.isNew);
   const wordsDone = news.filter((d) => d.done).length;
   const wordsTotal = news.length;
@@ -578,10 +616,12 @@ export default function App() {
             hud={hud}
             hotbar={hotbar}
             icons={icons}
+            pickupIcon={pickupIcon}
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
             touch={touch}
+            fetch={fetchInfo}
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);

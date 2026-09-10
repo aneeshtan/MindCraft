@@ -1,13 +1,17 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, LOOK_WORD, isTargetable } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
   makeMobTextures, makeSquareSkyTexture, makeCloudTexture, makeParticleTexture, makeGlowTexture, type MobTextures,
 } from "./textures";
 import { sfx, speak } from "./audio";
-import { addPlaySeconds, playSecToday, loadStats, type Settings, DEFAULT_SETTINGS } from "./words";
+import { addPlaySeconds, playSecToday, loadStats, todayKey, type Settings, DEFAULT_SETTINGS } from "./words";
+import {
+  todaysQuest, isFetchDone, markFetchDone, countHeld, takeHeld, giveHeld, friendTalk, rewardLabel,
+  type FriendTalk,
+} from "./quests";
 
 export interface HudData {
   hearts: number;
@@ -21,6 +25,10 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  /** English name of the block under the crosshair, if any. */
+  lookName: string;
+  /** Last mined block that is not on the regular hotbar (flowers, ores…). */
+  pickupId: number | null;
 }
 
 export interface DeathStats {
@@ -44,6 +52,7 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  onPickup?: (id: number, name: string, word: string) => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -154,6 +163,8 @@ export class Engine {
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
   private inv: Record<number, number> = {};
+  private pickupId: number | null = null;
+  private announcedPick = new Set<number>();
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
 
@@ -412,7 +423,28 @@ export class Engine {
   }
 
   selectSlot(i: number): void {
-    this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+    const max = this.pickupId != null ? this.hotbar.length : this.hotbar.length - 1;
+    this.slot = Math.max(0, Math.min(max, i));
+  }
+
+  private heldId(): number {
+    if (this.pickupId != null && this.slot >= this.hotbar.length) return this.pickupId;
+    return this.hotbar[this.slot] ?? this.hotbar[0];
+  }
+
+  private syncPickup(): void {
+    if (this.pickupId != null && (this.inv[this.pickupId] ?? 0) <= 0) {
+      this.pickupId = null;
+      if (this.slot >= this.hotbar.length) this.slot = 0;
+    }
+  }
+
+  /** Hold a just-picked block that has no regular hotbar slot, so it can be placed. */
+  private holdIfNew(id: number): void {
+    if (!this.hotbar.includes(id)) {
+      this.pickupId = id;
+      this.slot = this.hotbar.length;
+    }
   }
 
   addLook(dx: number, dy: number): void {
@@ -492,6 +524,12 @@ export class Engine {
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
     this.inv[id] = (this.inv[id] ?? 0) + 1;
     this.blocksMined++;
+    this.holdIfNew(id);
+    if (!this.announcedPick.has(id)) {
+      this.announcedPick.add(id);
+      const word = LOOK_WORD[id] ?? BLOCK_NAME[id]?.toLowerCase() ?? "";
+      this.cb.onPickup?.(id, BLOCK_NAME[id] ?? "block", word);
+    }
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
     // attacking a mob with the same gesture
@@ -507,7 +545,7 @@ export class Engine {
       if (d.normalize().dot(look) > 0.55) {
         if (m.kind === "villager") {
           sfx.pop();
-          this.villagerCd = 0.5;
+          this.inviteVillagerTalk(true);
           return;
         }
         m.hp -= 1;
@@ -565,7 +603,7 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.heldId();
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
       this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
@@ -575,6 +613,7 @@ export class Engine {
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    this.syncPickup();
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -594,9 +633,48 @@ export class Engine {
     for (const [id, n] of needs) if ((this.inv[id] ?? 0) < n) return false;
     for (const [id, n] of needs) this.inv[id] = (this.inv[id] ?? 0) - n;
     this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
+    this.holdIfNew(gives[0]);
+    this.syncPickup();
     sfx.ding();
     this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
     return true;
+  }
+
+  private lookName(): string {
+    const hit = this.raycast(6);
+    if (!hit) return "";
+    const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
+    return BLOCK_NAME[id] ?? "";
+  }
+
+  private inviteVillagerTalk(fromPoke: boolean): void {
+    const key = todayKey();
+    const quest = todaysQuest(key);
+    const have = countHeld(this.inv, quest.blocks);
+    const ready = !isFetchDone(key) && have >= quest.need;
+    // Coming back with the goods should talk right away; idle chatter stays spaced.
+    this.villagerCd = fromPoke ? 8 : ready ? 3 : 14;
+    this.cb.onVillager?.();
+  }
+
+  /** Inventory + daily fetch — App turns the result into speech and stars. */
+  talkToFriend(): FriendTalk & { word?: string; rewardName?: string } {
+    const key = todayKey();
+    const quest = todaysQuest(key);
+    const have = countHeld(this.inv, quest.blocks);
+    const done = isFetchDone(key);
+    const talk = friendTalk(quest, have, done);
+    if (talk.kind === "thanks") {
+      this.inv = takeHeld(this.inv, quest.blocks, quest.need);
+      this.inv = giveHeld(this.inv, quest.reward[0], quest.reward[1]);
+      this.holdIfNew(quest.reward[0]);
+      this.syncPickup();
+      markFetchDone(key);
+      sfx.fanfare();
+      this.launchFireworks(2);
+      return { ...talk, word: quest.word, rewardName: rewardLabel(quest) };
+    }
+    return talk;
   }
 
   sparkleAt(x: number, y: number, z: number): void {
@@ -643,6 +721,7 @@ export class Engine {
           pitch: this.pitch,
           inv: this.inv,
           slot: this.slot,
+          pickupId: this.pickupId,
           mods: this.world.saveMods(),
         })
       );
@@ -665,6 +744,8 @@ export class Engine {
       this.pitch = o.pitch;
       this.inv = o.inv ?? {};
       this.slot = o.slot ?? 0;
+      this.pickupId = typeof o.pickupId === "number" ? o.pickupId : null;
+      this.syncPickup();
       this.world = new World(this.seed);
       this.world.loadMods(o.mods);
       return true;
@@ -698,6 +779,8 @@ export class Engine {
     this.inv = {};
     this.giveStarterInv();
     this.slot = 0;
+    this.pickupId = null;
+    this.announcedPick.clear();
     this.resetPlayer();
     try {
       localStorage.removeItem(SAVE_KEY);
@@ -745,6 +828,7 @@ export class Engine {
       if (n >= 1 && n <= 9) this.selectSlot(n - 1);
       else if (n === 0) this.selectSlot(9);
     }
+    if (e.code === "Minus" && this.pickupId != null) this.selectSlot(this.hotbar.length);
     if (e.code === "KeyE") this.cb.onEKey();
     if (e.code === "KeyP" || e.code === "Escape") {
       if (e.code === "KeyP") this.cb.onPauseKey();
@@ -778,7 +862,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (isTargetable(id)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1025,10 +1109,7 @@ export class Engine {
           m.vel.set(0, 0, 0);
         }
         this.villagerCd -= dt;
-        if (dd < 4.5 && this.villagerCd <= 0) {
-          this.villagerCd = 18;
-          this.cb.onVillager?.();
-        }
+        if (dd < 4.5 && this.villagerCd <= 0) this.inviteVillagerTalk(false);
       } else if (m.kind === "bunny") {
         // pet follows the player with cute hops
         const d = new THREE.Vector3(this.pos.x - p.x, 0, this.pos.z - p.z);
@@ -1612,7 +1693,7 @@ export class Engine {
 
     // ---- HUD ----
     this.hudT += dt;
-    if (this.hudT > 0.25) {
+    if (this.hudT > 0.12) {
       this.hudT = 0;
       const hour = Math.floor((6 + this.dayFrac * 24) % 24);
       const phase: HudData["phase"] =
@@ -1629,6 +1710,8 @@ export class Engine {
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
+        lookName: this.lookName(),
+        pickupId: this.pickupId,
       });
     }
 

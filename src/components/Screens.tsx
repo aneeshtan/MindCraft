@@ -412,9 +412,9 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Break, Build, Jump">
           {touch ? (
-            <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
+            <p>Red pickaxe breaks blocks — even flowers! Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps. A new slot appears when you pick something special.</p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block. Flowers and shiny ores you pick sit in an extra slot (the <b className="text-[#ffd83d]">-</b> key).</p>
           )}
         </Section>
         <Section title="Word Adventure">
@@ -422,6 +422,12 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
             Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
             card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
             {touch ? "the book button" : "E"} any time.
+          </p>
+        </Section>
+        <Section title="Your Friend">
+          <p>
+            A kind friend walks near you. Walk up and they will ask for <b className="text-[#ffd83d]">flowers, wood, sand or leaves</b>.
+            Gather what they want and come back — they say the word with you and give a gift!
           </p>
         </Section>
         <Section title="Word Chests">

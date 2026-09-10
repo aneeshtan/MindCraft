@@ -305,11 +305,28 @@ export function getStats(): Stats {
   return loadStats();
 }
 
+function clearPrefixed(prefix: string): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* noop */
+  }
+}
+
 export function resetProgress(): void {
   const s = loadStats();
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  // Day-quest stars and friend-fetch flags must go too, or a reset still
+  // shows today's lesson as finished.
+  clearPrefixed("wc_day_");
+  clearPrefixed("wc_fetch_");
 }
 
 export function todayKey(): string {
@@ -355,13 +372,40 @@ export interface TodaySet {
   sentenceDone: boolean;
 }
 
+interface DaySave {
+  list?: { w: string; isNew: boolean }[];
+  flags?: Record<string, boolean>;
+  sentence?: boolean;
+}
+
 export function getTodaySet(): TodaySet {
   const s = loadStats();
   const key = todayKey();
+  const flagsKey = `wc_day_${key}`;
+
+  try {
+    const raw = localStorage.getItem(flagsKey);
+    if (raw) {
+      const o = JSON.parse(raw) as DaySave;
+      if (Array.isArray(o.list) && o.list.length) {
+        const words: DailyWord[] = [];
+        for (const item of o.list) {
+          const vw = WORDS.find((x) => x.w === item.w);
+          if (!vw) continue;
+          words.push({ word: vw, isNew: !!item.isNew, done: !!(o.flags && o.flags[item.w]) });
+        }
+        if (words.length) {
+          return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+        }
+      }
+    }
+  } catch {
+    /* generate a fresh locked list */
+  }
+
   const level = difficultyFor(s);
   const pool = seededShuffle(WORDS.filter((w) => w.level <= level), key);
   const fresh = pool.filter((w) => !s.learned.includes(w.w));
-  const day = s.days.includes(key);
   const newWords = fresh.slice(0, 5);
   const words: DailyWord[] = newWords.map((w) => ({ word: w, isNew: true, done: false }));
   if (words.length < 5) {
@@ -384,20 +428,10 @@ export function getTodaySet(): TodaySet {
     if (vw) words.push({ word: vw, isNew: false, done: false });
   });
 
-  // restore today's progress flags
-  const flagsKey = `wc_day_${key}`;
-  try {
-    const raw = localStorage.getItem(flagsKey);
-    if (raw) {
-      const o = JSON.parse(raw) as { flags: Record<string, boolean>; sentence: boolean };
-      words.forEach((d) => (d.done = !!o.flags[d.word.w]));
-      return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
-    }
-  } catch {
-    /* fallthrough */
-  }
-  void day;
-  return { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  const set: TodaySet = { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  // Lock the list on first read so learning a word cannot swap in a new five.
+  saveDayFlags(set);
+  return set;
 }
 
 function sentenceFor(key: string): SentenceDef {
@@ -410,6 +444,7 @@ function saveDayFlags(t: TodaySet): void {
     localStorage.setItem(
       `wc_day_${t.key}`,
       JSON.stringify({
+        list: t.words.map((d) => ({ w: d.word.w, isNew: d.isNew })),
         flags: Object.fromEntries(t.words.map((d) => [d.word.w, d.done])),
         sentence: t.sentenceDone,
       })
@@ -433,14 +468,33 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
   }
   p.last = key;
   s.profile[word] = p;
-  if (ok && isNewToday) {
-    const t = getTodaySet();
-    const dw = t.words.find((d) => d.word.w === word);
-    if (dw) {
-      dw.done = true;
-      saveDayFlags(t);
-    }
+  // Review words (isNew: false) used to stay forever undone — Memory Boosters
+  // never got a checkmark. Any word on today's list counts when said correctly.
+  if (ok) markTodayDone(word);
+  void isNewToday;
+  saveStats(s);
+  return s;
+}
+
+function markTodayDone(word: string): void {
+  const t = getTodaySet();
+  const dw = t.words.find((d) => d.word.w === word);
+  if (dw) {
+    dw.done = true;
+    saveDayFlags(t);
   }
+}
+
+/** Learned by doing — collecting the thing the friend asked for — not by a quiz. */
+export function completePlayWord(word: string): Stats {
+  const s = loadStats();
+  const key = todayKey();
+  if (!s.learned.includes(word)) s.learned.push(word);
+  if (!s.days.includes(key)) s.days.push(key);
+  const p = s.profile[word] ?? { first: key, attempts: 0, success: 0, last: key, mastery: 0 };
+  p.last = key;
+  s.profile[word] = p;
+  markTodayDone(word);
   saveStats(s);
   return s;
 }

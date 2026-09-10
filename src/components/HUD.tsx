@@ -1,15 +1,18 @@
 import type { HudData } from "../game/engine";
 import { BLOCK_NAME } from "../game/blocks";
+import type { FetchQuest } from "../game/quests";
 import { IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer } from "./icons";
 
 interface Props {
   hud: HudData | null;
   hotbar: number[];
   icons: string[];
+  pickupIcon?: string;
   wordsDone: number;
   wordsTotal: number;
   awardsCount: number;
   touch: boolean;
+  fetch?: { quest: FetchQuest; have: number; done: boolean } | null;
   onSlot: (i: number) => void;
   onWords: () => void;
   onAwards: () => void;
@@ -17,9 +20,17 @@ interface Props {
   onPause: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({
+  hud, hotbar, icons, pickupIcon, wordsDone, wordsTotal, awardsCount, touch, fetch, onSlot, onWords, onAwards, onCraft, onPause,
+}: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
+  const heldName = hud.pickupId != null && hud.slot >= hotbar.length
+    ? BLOCK_NAME[hud.pickupId]
+    : BLOCK_NAME[hotbar[hud.slot]];
+  const heldCount = hud.pickupId != null && hud.slot >= hotbar.length
+    ? (hud.inv[hud.pickupId] ?? 0)
+    : (hud.inv[hotbar[hud.slot]] ?? 0);
   return (
     <div className="absolute inset-0 pointer-events-none select-none" style={{ zIndex: 20 }}>
       {/* crosshair */}
@@ -78,6 +89,17 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
           </span>
           {questDone && <span className="text-[10px] font-black text-[#ffd83d] tracking-wider">DONE!</span>}
         </div>
+        {fetch && !fetch.done && (
+          <div className="mc-panel mt-1 mx-auto px-2.5 py-1 flex items-center gap-1.5 w-max" style={{ background: "rgba(14,14,19,0.88)" }}>
+            <span className="text-sm leading-none">{fetch.quest.emoji}</span>
+            <span className="font-display text-[12px] sm:text-[13px] pixel-shadow text-[#ffe9a8]">
+              Friend wants {fetch.quest.word}{" "}
+              <span className={fetch.have >= fetch.quest.need ? "text-[#7dff8a]" : "text-white/80"}>
+                {Math.min(fetch.have, fetch.quest.need)}/{fetch.quest.need}
+              </span>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* top-right: words / craft / awards / pause */}
@@ -102,10 +124,19 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </button>
       </div>
 
+      {/* look-at name — read the world, don't quiz it */}
+      {hud.lookName && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-[42%] pointer-events-none">
+          <span className="mc-panel px-2.5 py-0.5 font-display text-[13px] sm:text-sm text-[#ffe9a8] pixel-shadow">
+            {hud.lookName}
+          </span>
+        </div>
+      )}
+
       {/* selected block name */}
       <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">
-        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[hotbar[hud.slot]]}</span>
-        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{hud.inv[hotbar[hud.slot]] ?? 0}</span>
+        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{heldName}</span>
+        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{heldCount}</span>
       </div>
 
       {/* hotbar with inventory counts */}
@@ -129,6 +160,22 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
               )}
             </button>
           ))}
+          {hud.pickupId != null && pickupIcon && (
+            <button
+              onClick={() => onSlot(hotbar.length)}
+              className={`mc-slot ${hud.slot >= hotbar.length ? "sel" : ""}`}
+              aria-label={BLOCK_NAME[hud.pickupId]}
+              style={{ width: touch ? 38 : 46, height: touch ? 38 : 46 }}
+            >
+              <img src={pickupIcon} alt="" className="w-[80%] h-[80%]" draggable={false} />
+              <span className="absolute bottom-0 right-0.5 text-[10px] font-black text-white pixel-shadow leading-none">
+                {hud.inv[hud.pickupId] ?? 0}
+              </span>
+              {!touch && (
+                <span className="absolute -top-0.5 left-0.5 text-[9px] font-black text-white/80 pixel-shadow">-</span>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

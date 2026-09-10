@@ -29,11 +29,17 @@ try {
 
   t.ok("the game boots with no errors", solo.errors.length === 0, solo.errors.slice(0, 2).join(" | "));
   t.ok("a first-time player reaches the title screen", (await solo.text()).includes("Start Adventure"));
+  await solo.click("How to Play");
+  await sleep(400);
+  t.ok("help teaches the friend hunt", (await solo.text()).includes("flowers, wood, sand or leaves"));
+  await solo.clickLabel("Close");
+  await sleep(400);
   t.ok("nothing touches the network before you ask for friends", solo.sockets.length === 0, solo.sockets.join(","));
 
   await solo.click("Start Adventure");
   await sleep(2500);
   t.ok("solo play starts", (await solo.text()).includes("Day 1"));
+  t.ok("the friend hunt is on the HUD", (await solo.text()).includes("Friend wants"), (await solo.text()).split("\n").find((l) => l.includes("Friend")) ?? "no friend line");
   t.ok("no friends panel in a world of your own", !(await solo.text()).includes("waiting for a friend"));
   t.ok("still no network while playing alone", solo.sockets.length === 0, solo.sockets.join(","));
 
