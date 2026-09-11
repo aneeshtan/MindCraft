@@ -9,6 +9,7 @@ interface Props {
   wordsDone: number;
   wordsTotal: number;
   awardsCount: number;
+  friendAsk: string | null;
   touch: boolean;
   onSlot: (i: number) => void;
   onWords: () => void;
@@ -17,7 +18,7 @@ interface Props {
   onPause: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, friendAsk, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
   return (
@@ -29,6 +30,15 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
             <div className="absolute left-1/2 top-0 h-full w-[2.5px] -translate-x-1/2 bg-white" />
             <div className="absolute top-1/2 left-0 w-full h-[2.5px] -translate-y-1/2 bg-white" />
           </div>
+        </div>
+      )}
+
+      {/* look-at name — Minecraft-style, always English */}
+      {hud.lookName && (
+        <div className="absolute left-1/2 -translate-x-1/2" style={{ top: touch ? "42%" : "54%" }}>
+          <span className="mc-panel px-2.5 py-1 font-display text-[13px] sm:text-sm text-white pixel-shadow anim-pop">
+            {hud.lookName}
+          </span>
         </div>
       )}
 
@@ -78,6 +88,11 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
           </span>
           {questDone && <span className="text-[10px] font-black text-[#ffd83d] tracking-wider">DONE!</span>}
         </div>
+        {friendAsk && (
+          <div className="mt-1 mx-auto w-max max-w-[min(92vw,360px)] mc-panel px-2.5 py-1 text-center" style={{ background: "rgba(20,26,46,0.92)" }}>
+            <p className="font-display text-[12px] sm:text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{friendAsk}</p>
+          </div>
+        )}
       </div>
 
       {/* top-right: words / craft / awards / pause */}

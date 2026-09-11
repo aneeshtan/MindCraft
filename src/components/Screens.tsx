@@ -419,9 +419,17 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Look at a tree, water or flower — the
+            English name appears, and you hear it. Walk up to your <b className="text-[#ffe9a8]">friend</b> and they may
+            ask you to find something. Chests and the{" "}
+            {touch ? "book button" : <>book button or <b className="text-[#7dff8a]">E</b></>} are for saying words out
+            loud.
+          </p>
+        </Section>
+        <Section title="Help Your Friend">
+          <p>
+            The blocky friend nearby asks for a flower, wood, sand, or something you craft. Bring it to them — no quiz,
+            just play — and you both learn the word.
           </p>
         </Section>
         <Section title="Word Chests">

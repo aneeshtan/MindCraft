@@ -197,5 +197,6 @@ export const RECIPES: Recipe[] = [
   { name: "Glass", icon: B.GLASS, needs: [[B.SAND, 4]], gives: [B.GLASS, 4] },
   { name: "Bricks", icon: B.BRICK, needs: [[B.STONE, 4]], gives: [B.BRICK, 4] },
   { name: "Star Lamp", icon: B.LAMP, needs: [[B.GEM, 1], [B.GLASS, 4]], gives: [B.LAMP, 2] },
+  { name: "Camp Lamp", icon: B.LAMP, needs: [[B.COAL, 1], [B.PLANK, 2]], gives: [B.LAMP, 1] },
   { name: "Ladder", icon: B.LADDER, needs: [[B.PLANK, 2]], gives: [B.LADDER, 3] },
 ];

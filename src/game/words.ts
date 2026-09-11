@@ -25,6 +25,8 @@ export const WORDS: VocabWord[] = [
   { w: "rain", emoji: "🌧️", level: 1, anchor: "rain" },
   { w: "snow", emoji: "❄️", level: 1, anchor: "snow" },
   { w: "wood", emoji: "🪵", level: 1, anchor: "wood" },
+  { w: "planks", emoji: "🪵", level: 1 },
+  { w: "glass", emoji: "🪟", level: 1 },
   { w: "leaf", emoji: "🍃", level: 1, anchor: "leaf" },
   { w: "dirt", emoji: "🟤", level: 1, anchor: "dirt" },
   { w: "cave", emoji: "🕳️", level: 1, anchor: "cave" },
@@ -252,6 +254,8 @@ export interface Stats {
   claimed: string[];
   playSec: Record<string, number>;
   settings: Settings;
+  /** Block ids whose English name has already been spoken on first pickup. */
+  heard: number[];
 }
 
 const KEY = "wc_words_v3";
@@ -278,6 +282,7 @@ function defaults(): Stats {
     claimed: [],
     playSec: {},
     settings: { ...DEFAULT_SETTINGS },
+    heard: [],
   };
 }
 
@@ -287,7 +292,12 @@ export function loadStats(): Stats {
     if (!raw) return defaults();
     const o = JSON.parse(raw);
     const d = defaults();
-    return { ...d, ...o, settings: { ...d.settings, ...(o.settings ?? {}) } };
+    return {
+      ...d,
+      ...o,
+      settings: { ...d.settings, ...(o.settings ?? {}) },
+      heard: Array.isArray(o.heard) ? o.heard : d.heard,
+    };
   } catch {
     return defaults();
   }
@@ -310,6 +320,21 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  clearPrefixed("wc_day_");
+  clearPrefixed("wc_fetch_");
+}
+
+function clearPrefixed(prefix: string): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix)) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* noop */
+  }
 }
 
 export function todayKey(): string {
@@ -356,14 +381,39 @@ export interface TodaySet {
 }
 
 export function getTodaySet(): TodaySet {
-  const s = loadStats();
   const key = todayKey();
+  const flagsKey = `wc_day_${key}`;
+  try {
+    const raw = localStorage.getItem(flagsKey);
+    if (raw) {
+      const o = JSON.parse(raw) as {
+        flags?: Record<string, boolean>;
+        sentence?: boolean;
+        list?: { w: string; isNew: boolean; done: boolean }[];
+      };
+      if (Array.isArray(o.list) && o.list.length) {
+        const words: DailyWord[] = [];
+        for (const row of o.list) {
+          const vw = WORDS.find((x) => x.w === row.w);
+          if (!vw) continue;
+          words.push({
+            word: vw,
+            isNew: !!row.isNew,
+            done: !!row.done || !!o.flags?.[row.w],
+          });
+        }
+        if (words.length) return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+      }
+    }
+  } catch {
+    /* fallthrough and compute a fresh list */
+  }
+
+  const s = loadStats();
   const level = difficultyFor(s);
   const pool = seededShuffle(WORDS.filter((w) => w.level <= level), key);
   const fresh = pool.filter((w) => !s.learned.includes(w.w));
-  const day = s.days.includes(key);
-  const newWords = fresh.slice(0, 5);
-  const words: DailyWord[] = newWords.map((w) => ({ word: w, isNew: true, done: false }));
+  const words: DailyWord[] = fresh.slice(0, 5).map((w) => ({ word: w, isNew: true, done: false }));
   if (words.length < 5) {
     const backfill = pool.filter((w) => s.learned.includes(w.w)).slice(0, 5 - words.length);
     backfill.forEach((w) => words.push({ word: w, isNew: false, done: false }));
@@ -384,20 +434,23 @@ export function getTodaySet(): TodaySet {
     if (vw) words.push({ word: vw, isNew: false, done: false });
   });
 
-  // restore today's progress flags
-  const flagsKey = `wc_day_${key}`;
+  // restore flags onto a newly computed list (older saves had flags only)
   try {
     const raw = localStorage.getItem(flagsKey);
     if (raw) {
-      const o = JSON.parse(raw) as { flags: Record<string, boolean>; sentence: boolean };
-      words.forEach((d) => (d.done = !!o.flags[d.word.w]));
-      return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+      const o = JSON.parse(raw) as { flags?: Record<string, boolean>; sentence?: boolean };
+      words.forEach((d) => (d.done = !!o.flags?.[d.word.w]));
+      const locked = { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+      saveDayFlags(locked);
+      return locked;
     }
   } catch {
     /* fallthrough */
   }
-  void day;
-  return { key, words, sentence: sentenceFor(key), sentenceDone: false };
+
+  const computed = { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  saveDayFlags(computed);
+  return computed;
 }
 
 function sentenceFor(key: string): SentenceDef {
@@ -412,6 +465,7 @@ function saveDayFlags(t: TodaySet): void {
       JSON.stringify({
         flags: Object.fromEntries(t.words.map((d) => [d.word.w, d.done])),
         sentence: t.sentenceDone,
+        list: t.words.map((d) => ({ w: d.word.w, isNew: d.isNew, done: d.done })),
       })
     );
   } catch {
@@ -433,7 +487,8 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
   }
   p.last = key;
   s.profile[word] = p;
-  if (ok && isNewToday) {
+  if (ok) {
+    // Review words used to stay unchecked because only "new today" was marked.
     const t = getTodaySet();
     const dw = t.words.find((d) => d.word.w === word);
     if (dw) {
@@ -443,6 +498,35 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
   }
   saveStats(s);
   return s;
+}
+
+/** Learn a word by finding, collecting, or delivering it — no spoken score. */
+export function recordDiscovery(word: string): Stats {
+  const s = loadStats();
+  const key = todayKey();
+  if (!s.learned.includes(word)) s.learned.push(word);
+  if (!s.days.includes(key)) s.days.push(key);
+  const p = s.profile[word] ?? { first: key, attempts: 0, success: 0, last: key, mastery: 0 };
+  p.last = key;
+  s.profile[word] = p;
+  const t = getTodaySet();
+  const dw = t.words.find((d) => d.word.w === word);
+  if (dw && !dw.done) {
+    dw.done = true;
+    saveDayFlags(t);
+  }
+  saveStats(s);
+  return s;
+}
+
+/** True the first time this block type is picked up on this device. */
+export function recordHeardBlock(id: number): boolean {
+  const s = loadStats();
+  if (!Array.isArray(s.heard)) s.heard = [];
+  if (s.heard.includes(id)) return false;
+  s.heard.push(id);
+  saveStats(s);
+  return true;
 }
 
 export function recordSentence(): Stats {

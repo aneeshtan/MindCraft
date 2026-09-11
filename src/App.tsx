@@ -5,8 +5,14 @@ import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
-  resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
+  recordDiscovery, recordHeardBlock, resetProgress, todayKey, WORDS, type Achievement, type Stats,
+  type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { lookHintForBlock } from "./game/look";
+import {
+  pickFetchQuest, loadFetchState, saveFetchState, questById, FETCH_PER_DAY, type FetchQuest,
+} from "./game/quests";
+import { haptic } from "./native/haptics";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -56,8 +62,11 @@ export default function App() {
   const [muted, setMutedState] = useState(isMuted());
   const [stats, setStats] = useState<Stats>(() => getStats());
   const [today, setToday] = useState<TodaySet>(() => getTodaySet());
-  const [discovery, setDiscovery] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
   const [chest, setChest] = useState<{ key: string; x: number; y: number; z: number; word: VocabWord; isNew: boolean } | null>(null);
+  const [fetchQuest, setFetchQuest] = useState<FetchQuest | null>(() => {
+    const st = loadFetchState(todayKey());
+    return st.activeId ? questById(st.activeId) ?? null : null;
+  });
   const [limitHit, setLimitHit] = useState(false);
   const [portrait, setPortrait] = useState(false);
   const [hasSave, setHasSave] = useState(false);
@@ -98,8 +107,11 @@ export default function App() {
   }, [villagerMsg]);
 
   const toastId = useRef(1);
-  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
-  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today };
+  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, chest, today });
+  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, chest, today };
+  const lastTaught = useRef({ word: "", at: 0 });
+  const fetchRef = useRef<FetchQuest | null>(fetchQuest);
+  fetchRef.current = fetchQuest;
 
   const addToast = useCallback((title: string, desc: string, kind: ToastData["kind"]) => {
     const id = toastId.current++;
@@ -136,6 +148,23 @@ export default function App() {
     [addToast]
   );
 
+  const teachInWorld = useCallback(
+    (word: string, title: string, desc: string) => {
+      const now = Date.now();
+      if (lastTaught.current.word === word && now - lastTaught.current.at < 4000) return;
+      lastTaught.current = { word, at: now };
+      speak(word);
+      addToast(title, desc, "info");
+      haptic("light");
+      const s1 = recordDiscovery(word);
+      const newly = findNewAchievements(s1);
+      if (newly.length) grant(newly, s1);
+      else setStats(s1);
+      refreshToday();
+    },
+    [addToast, grant, refreshToday]
+  );
+
   const handleWordSaid = useCallback(
     (word: string, ok: boolean, isNewToday: boolean, sparkle = false) => {
       const s1 = recordWord(word, ok, isNewToday);
@@ -144,6 +173,7 @@ export default function App() {
       else setStats(s1);
       refreshToday();
       if (ok && engineRef.current) {
+        haptic("success");
         const p = engineRef.current.worldPos();
         if (sparkle) engineRef.current.sparkleAt(p.x, p.y + 1.6, p.z);
         // friends in the world get the fireworks too — saying words is the loud,
@@ -181,12 +211,12 @@ export default function App() {
   };
   actions.current.anchor = (anchor: string) => {
     const c = ctx.current;
-    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
+    if (c.screen !== "game" || c.dead || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
-    if (cand) {
-      sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
-    }
+    const vw = cand?.word ?? WORDS.find((w) => w.anchor === anchor);
+    if (!vw) return;
+    sfx.pop();
+    teachInWorld(vw.w, cand ? "You found it!" : "Look!", `This is ${vw.w}.`);
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
     const c = ctx.current;
@@ -212,7 +242,7 @@ export default function App() {
       onDamage: () => setDmgKey((k) => k + 1),
       onLock: (locked) => {
         const c = ctx.current;
-        if (!locked && c.screen === "game" && !c.dead && !c.paused && !c.showLearn && !c.showAwards && !c.showHelp && !c.showCraft && !c.showParents && !c.showMyWords && !c.discovery && !c.chest && !c.limitHit) {
+        if (!locked && c.screen === "game" && !c.dead && !c.paused && !c.showLearn && !c.showAwards && !c.showHelp && !c.showCraft && !c.showParents && !c.showMyWords && !c.chest && !c.limitHit) {
           setPaused(true);
         }
       },
@@ -231,17 +261,72 @@ export default function App() {
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
+      onCollect: (id) => {
+        const hint = lookHintForBlock(id);
+        if (!hint) return;
+        if (!recordHeardBlock(id)) return;
+        teachInWorld(hint.word, hint.name, `You picked up ${hint.word}!`);
+      },
       onVillager: () => {
+        const eng = engineRef.current;
         const t = ctx.current.today;
+        const active = fetchRef.current;
+        if (eng && active && eng.hasAny(active.blockIds)) {
+          if (eng.takeOne(active.blockIds) != null) {
+            const day = todayKey();
+            const st = loadFetchState(day);
+            if (!st.doneIds.includes(active.id)) st.doneIds.push(active.id);
+            st.activeId = null;
+            saveFetchState(day, st);
+            setFetchQuest(null);
+            fetchRef.current = null;
+            teachInWorld(active.word, "Friend is happy!", active.thanks);
+            setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: active.thanks }));
+            speak(active.thanks);
+            eng.launchFireworks(1);
+            haptic("success");
+            return;
+          }
+        }
+        if (eng && !active) {
+          const day = todayKey();
+          const st = loadFetchState(day);
+          if (st.doneIds.length < FETCH_PER_DAY) {
+            const undone = t.words.filter((d) => !d.done).map((d) => d.word.w);
+            const q = pickFetchQuest({
+              key: day,
+              biome: eng.biomeNear(),
+              doneIds: st.doneIds,
+              todayWords: undone,
+            });
+            if (q) {
+              st.activeId = q.id;
+              saveFetchState(day, st);
+              setFetchQuest(q);
+              fetchRef.current = q;
+              setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: q.ask }));
+              speak(q.ask);
+              addToast("Friend needs help!", q.hint, "info");
+              haptic("medium");
+              return;
+            }
+          }
+        }
+        if (active) {
+          setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: active.ask }));
+          speak(active.ask);
+          addToast("Still looking?", active.hint, "info");
+          return;
+        }
         const done = t.words.filter((d) => d.done).length;
         const total = t.words.length;
         const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
+          `Hi! You found ${done} of ${total} words today!`,
+          "Look at things — I will say their names!",
           "Glowing chests hide word treasure!",
           "Zombies are scared of the sun. Silly, right?",
           "Build me a house! I love blocks!",
-          "Find a tree and tell me what it is!",
+          "Find a tree and look at it!",
         ];
         const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
         setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
@@ -455,7 +540,7 @@ export default function App() {
 
   // pause engine while overlays are open
   const overlayOpen =
-    paused || showLearn || showAwards || showHelp || showCraft || showParents || showMyWords || showInstall || showNet || limitHit || !!dead || !!discovery || !!chest;
+    paused || showLearn || showAwards || showHelp || showCraft || showParents || showMyWords || showInstall || showNet || limitHit || !!dead || !!chest;
   useEffect(() => {
     engineRef.current?.setPaused(screen === "game" && overlayOpen);
   }, [screen, overlayOpen]);
@@ -473,7 +558,7 @@ export default function App() {
     refreshToday();
     setHasSave(true);
     if (ctx.current.today.words.filter((d) => d.isNew && d.done).length === 0) {
-      addToast("Word Adventure", "Say 5 words today — find them in the world!", "info");
+      addToast("Word Adventure", "Look at things to learn their names. Your friend may need help!", "info");
     }
   };
 
@@ -536,6 +621,8 @@ export default function App() {
     resetProgress();
     setStats(getStats());
     refreshToday();
+    setFetchQuest(null);
+    fetchRef.current = null;
     engineRef.current?.applyUnlocks([]);
     addToast("Progress reset", "A fresh start for a new word hunter!", "info");
   };
@@ -581,6 +668,7 @@ export default function App() {
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
+            friendAsk={fetchQuest?.ask ?? null}
             touch={touch}
             onSlot={(i) => {
               sfx.click();
@@ -651,33 +739,6 @@ export default function App() {
       )}
 
       <Toasts items={toasts} />
-
-      {/* in-world word discovery */}
-      {discovery && (
-        <div className="absolute inset-0 flex items-end sm:items-center justify-center p-4 pb-28 sm:pb-4 pointer-events-none" style={{ zIndex: 55 }}>
-          <div className="pointer-events-auto w-full max-w-md">
-            <div className="text-center mb-2">
-              <span className="mc-panel px-3 py-1.5 font-display text-sm text-[#6ee7ff] pixel-shadow anim-pop inline-block">
-                {discovery.isNew ? "New Word Discovered!" : "You found a word!"}
-              </span>
-            </div>
-            <SayWordCard
-              word={discovery.word.w}
-              emoji={discovery.word.emoji}
-              tolerance={stats.settings.tolerance}
-              onResult={(ok) => {
-                if (ok) handleWordSaid(discovery.word.w, true, discovery.isNew, true);
-                setDiscovery(null);
-              }}
-              onClose={() => {
-                sfx.click();
-                setDiscovery(null);
-                if (!touch) engineRef.current?.requestLock();
-              }}
-            />
-          </div>
-        </div>
-      )}
 
       {/* word chest challenge */}
       {chest && (
