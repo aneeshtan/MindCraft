@@ -310,6 +310,19 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  // Day flags and first-heard words live in sibling keys. Leaving them
+  // behind made "Reset learning progress" look like a no-op: today's quest
+  // still showed as finished and pickups stayed silent.
+  try {
+    const doomed: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("wc_day_") || k === "wc_heard_v1")) doomed.push(k);
+    }
+    doomed.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* noop */
+  }
 }
 
 export function todayKey(): string {
@@ -356,12 +369,38 @@ export interface TodaySet {
 }
 
 export function getTodaySet(): TodaySet {
-  const s = loadStats();
   const key = todayKey();
+  const flagsKey = `wc_day_${key}`;
+  try {
+    const raw = localStorage.getItem(flagsKey);
+    if (raw) {
+      const o = JSON.parse(raw) as {
+        words?: { w: string; isNew: boolean; done: boolean }[];
+        flags?: Record<string, boolean>;
+        sentence?: boolean;
+      };
+      // Locked list: today's five words must not reshuffle after a child
+      // learns one. The old flags-only blob rebuilt the pool from whatever
+      // was still unlearned, so finishing "moon" could swap the other four.
+      if (Array.isArray(o.words) && o.words.length) {
+        const words: DailyWord[] = [];
+        for (const row of o.words) {
+          const vw = WORDS.find((x) => x.w === row.w);
+          if (vw) words.push({ word: vw, isNew: !!row.isNew, done: !!row.done });
+        }
+        if (words.length) {
+          return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
+        }
+      }
+    }
+  } catch {
+    /* generate a fresh locked list below */
+  }
+
+  const s = loadStats();
   const level = difficultyFor(s);
   const pool = seededShuffle(WORDS.filter((w) => w.level <= level), key);
   const fresh = pool.filter((w) => !s.learned.includes(w.w));
-  const day = s.days.includes(key);
   const newWords = fresh.slice(0, 5);
   const words: DailyWord[] = newWords.map((w) => ({ word: w, isNew: true, done: false }));
   if (words.length < 5) {
@@ -384,20 +423,9 @@ export function getTodaySet(): TodaySet {
     if (vw) words.push({ word: vw, isNew: false, done: false });
   });
 
-  // restore today's progress flags
-  const flagsKey = `wc_day_${key}`;
-  try {
-    const raw = localStorage.getItem(flagsKey);
-    if (raw) {
-      const o = JSON.parse(raw) as { flags: Record<string, boolean>; sentence: boolean };
-      words.forEach((d) => (d.done = !!o.flags[d.word.w]));
-      return { key, words, sentence: sentenceFor(key), sentenceDone: !!o.sentence };
-    }
-  } catch {
-    /* fallthrough */
-  }
-  void day;
-  return { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  const today: TodaySet = { key, words, sentence: sentenceFor(key), sentenceDone: false };
+  saveDayFlags(today);
+  return today;
 }
 
 function sentenceFor(key: string): SentenceDef {
@@ -410,6 +438,7 @@ function saveDayFlags(t: TodaySet): void {
     localStorage.setItem(
       `wc_day_${t.key}`,
       JSON.stringify({
+        words: t.words.map((d) => ({ w: d.word.w, isNew: d.isNew, done: d.done })),
         flags: Object.fromEntries(t.words.map((d) => [d.word.w, d.done])),
         sentence: t.sentenceDone,
       })
@@ -433,7 +462,9 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
   }
   p.last = key;
   s.profile[word] = p;
-  if (ok && isNewToday) {
+  if (ok) {
+    // Review words (Memory Boosters) must light up too — they used to stay
+    // unfinished because only brand-new daily words were flagged.
     const t = getTodaySet();
     const dw = t.words.find((d) => d.word.w === word);
     if (dw) {
@@ -441,6 +472,7 @@ export function recordWord(word: string, ok: boolean, isNewToday: boolean): Stat
       saveDayFlags(t);
     }
   }
+  void isNewToday;
   saveStats(s);
   return s;
 }

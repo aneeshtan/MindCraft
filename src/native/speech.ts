@@ -11,6 +11,7 @@
 // cards do not care which backend answered.
 import { registerPlugin } from "@capacitor/core";
 import type { PluginListenerHandle } from "@capacitor/core";
+import { isNative } from "./platform";
 
 export type ListenReason = "spoke" | "silent" | "denied" | "unsupported";
 
@@ -31,6 +32,7 @@ interface WordcraftSpeechPlugin {
   requestPermission(): Promise<{ granted: boolean }>;
   start(opts: { target?: string }): Promise<{ started: boolean }>;
   stop(): Promise<void>;
+  haptic(opts: { style?: string }): Promise<void>;
   addListener(
     event: "partial" | "final",
     cb: (data: { transcript: string }) => void
@@ -40,6 +42,12 @@ interface WordcraftSpeechPlugin {
 const Speech = registerPlugin<WordcraftSpeechPlugin>("WordcraftSpeech");
 
 let availabilityCache: boolean | null = null;
+
+/** Light native buzz — no-op on web. Success feels like a gold star. */
+export function nativeHaptic(style: "success" | "warning" | "error" | "impact" = "success"): void {
+  if (!isNative()) return;
+  void Speech.haptic({ style }).catch(() => undefined);
+}
 
 /** Cached because it is asked on every card render. */
 export async function nativeSpeechAvailable(): Promise<boolean> {

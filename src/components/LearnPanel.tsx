@@ -7,7 +7,7 @@ import { speak, stopSpeak, sfx } from "../game/audio";
 import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconChest } from "./icons";
 import { Confetti } from "./Screens";
 import { isNative } from "../native/platform";
-import { listenNative, nativeSpeechAvailable } from "../native/speech";
+import { listenNative, nativeHaptic, nativeSpeechAvailable } from "../native/speech";
 
 // ---------- speech recognition helpers ----------
 type AnyRec = {
@@ -339,6 +339,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
         if (speechMatches(heardText, word, tolerance)) {
           setStatus("success");
           sfx.ding();
+          nativeHaptic("success");
           window.setTimeout(() => onResult(true), 900);
         } else {
           setTries((n) => n + 1);
@@ -362,6 +363,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
     if (nt.length === letters.length) {
       setStatus("success");
       sfx.ding();
+      nativeHaptic("success");
       window.setTimeout(() => onResult(true), 800);
     }
   };
@@ -542,6 +544,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
     if (ok) {
       setStatus("success");
       sfx.fanfare();
+      nativeHaptic("success");
       window.setTimeout(() => onResult(true), 1000);
     } else {
       // no auto-replay loop: say so once and wait for a deliberate tap

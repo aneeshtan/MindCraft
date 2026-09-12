@@ -19,7 +19,7 @@ const STEPS = [
     Icon: IconStar,
     color: "#ffd83d",
     title: "Say words!",
-    text: "Tap the green book and say today's words to win treasure",
+    text: "Look at a tree or flower — its English word pops up. Say it to win treasure!",
   },
 ];
 

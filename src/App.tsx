@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Engine, type HudData, type DeathStats, type FriendInfo } from "./game/engine";
 import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
+import { markHeard } from "./game/look";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { nativeHaptic } from "./native/speech";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -57,6 +59,7 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => getStats());
   const [today, setToday] = useState<TodaySet>(() => getTodaySet());
   const [discovery, setDiscovery] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
+  const [softSay, setSoftSay] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
   const [chest, setChest] = useState<{ key: string; x: number; y: number; z: number; word: VocabWord; isNew: boolean } | null>(null);
   const [limitHit, setLimitHit] = useState(false);
   const [portrait, setPortrait] = useState(false);
@@ -96,6 +99,12 @@ export default function App() {
     const id = window.setTimeout(() => setVillagerMsg(null), 5200);
     return () => window.clearTimeout(id);
   }, [villagerMsg]);
+
+  useEffect(() => {
+    if (!softSay) return;
+    const id = window.setTimeout(() => setSoftSay(null), 16000);
+    return () => window.clearTimeout(id);
+  }, [softSay]);
 
   const toastId = useRef(1);
   const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
@@ -184,8 +193,19 @@ export default function App() {
     if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
+      // Hear the word in the world — do not freeze the game on a quiz card.
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      speak(cand.word.w);
+      nativeHaptic("impact");
+      markHeard(cand.word.w);
+      setSoftSay({ word: cand.word, isNew: cand.isNew });
+      const p = engineRef.current?.worldPos();
+      if (p) engineRef.current?.sparkleAt(p.x, p.y + 1.4, p.z);
+      addToast(
+        cand.isNew ? `You found ${cand.word.w}!` : `Remember ${cand.word.w}?`,
+        "Keep playing — tap Say it when you are ready.",
+        "info"
+      );
     }
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
@@ -225,6 +245,12 @@ export default function App() {
         if (c.screen === "game" && !c.dead) actions.current.openPause();
       },
       onAnchor: (a) => actions.current.anchor(a),
+      onPickup: (word, label) => {
+        if (!markHeard(word)) return;
+        speak(word);
+        nativeHaptic("impact");
+        addToast(`That's ${label}!`, "You picked it up. Say the word when you like.", "info");
+      },
       onChest: (k, x, y, z) => actions.current.chest(k, x, y, z),
       onLimitReached: () => setLimitHit(true),
       onSunset: () => addToast("The sun is setting", "Silly zombies wake up soon — build a cozy house!", "warn"),
@@ -582,9 +608,14 @@ export default function App() {
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
             touch={touch}
+            heldIcon={hud?.heldId != null ? getBlockIcon(hud.heldId) : null}
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);
+            }}
+            onHeld={() => {
+              sfx.click();
+              engineRef.current?.selectHeld();
             }}
             onWords={() => actions.current.openLearn()}
             onAwards={() => {
@@ -615,6 +646,36 @@ export default function App() {
                 <div className="mc-panel speech-tail px-3.5 py-2.5 max-w-[240px]" style={{ background: "rgba(16,18,26,0.95)" }}>
                   <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{villagerMsg.text}</p>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* optional say-it chip — never pauses movement */}
+          {softSay && !overlayOpen && (
+            <div className="absolute left-1/2 -translate-x-1/2 bottom-[168px] sm:bottom-[160px] pointer-events-auto" style={{ zIndex: 26 }}>
+              <div className="mc-panel px-2.5 py-1.5 flex items-center gap-2 anim-pop" style={{ background: "rgba(14,14,19,0.94)" }}>
+                <span className="text-xl leading-none">{softSay.word.emoji}</span>
+                <span className="font-display text-sm text-[#ffd83d] pixel-shadow uppercase">{softSay.word.w}</span>
+                <button
+                  className="mc-btn mc-btn-green px-2.5 py-1.5 text-[12px]"
+                  onClick={() => {
+                    sfx.click();
+                    setDiscovery({ word: softSay.word, isNew: softSay.isNew });
+                    setSoftSay(null);
+                  }}
+                >
+                  Say it
+                </button>
+                <button
+                  className="mc-btn px-2 py-1.5 text-[11px]"
+                  onClick={() => {
+                    sfx.click();
+                    setSoftSay(null);
+                  }}
+                  aria-label="Not now"
+                >
+                  <IconX size={12} />
+                </button>
               </div>
             </div>
           )}

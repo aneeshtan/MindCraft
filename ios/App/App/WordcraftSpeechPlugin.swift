@@ -2,6 +2,7 @@ import AVFoundation
 import Capacitor
 import Foundation
 import Speech
+import UIKit
 
 /// Speech recognition for Wordcraft.
 ///
@@ -22,7 +23,8 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "available", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "requestPermission", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
-        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise)
+        CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "haptic", returnType: CAPPluginReturnPromise)
     ]
 
     private let audioEngine = AVAudioEngine()
@@ -145,6 +147,24 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func stop(_ call: CAPPluginCall) {
         finish(nil)
+        call.resolve()
+    }
+
+    /// Short tactile reward when a word is said right, or a light tap on first pickup.
+    @objc func haptic(_ call: CAPPluginCall) {
+        let style = call.getString("style") ?? "success"
+        DispatchQueue.main.async {
+            switch style {
+            case "impact":
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            case "warning":
+                UINotificationFeedbackGenerator().notificationOccurred(.warning)
+            case "error":
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            default:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        }
         call.resolve()
     }
 

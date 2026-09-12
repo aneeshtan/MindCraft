@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
 import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { blockWord, mobWord, pickupWord, skyWord, titleCase } from "./look";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -21,6 +22,11 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  /** English name of whatever the child is looking at, or null. */
+  lookName: string | null;
+  /** Last-mined block that is not on the hotbar (flowers, coal, ores). */
+  heldId: number | null;
+  heldOn: boolean;
 }
 
 export interface DeathStats {
@@ -40,6 +46,8 @@ export interface EngineCallbacks {
   onEKey: () => void;
   onPauseKey: () => void;
   onAnchor: (anchor: string) => void;
+  /** First time this block type is collected — speak the word, don't quiz. */
+  onPickup?: (word: string, label: string) => void;
   onChest: (key: string, x: number, y: number, z: number) => void;
   onLimitReached: () => void;
   onSunset: () => void;
@@ -154,6 +162,9 @@ export class Engine {
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
   private inv: Record<number, number> = {};
+  private heldId: number | null = null;
+  private heldOn = false;
+  private lastLookName: string | null = null;
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
 
@@ -413,6 +424,13 @@ export class Engine {
 
   selectSlot(i: number): void {
     this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+    this.heldOn = false;
+  }
+
+  /** Place the extra held block (a flower, a lump of coal) instead of the hotbar. */
+  selectHeld(): void {
+    if (this.heldId == null || (this.inv[this.heldId] ?? 0) <= 0) return;
+    this.heldOn = true;
   }
 
   addLook(dx: number, dy: number): void {
@@ -467,7 +485,7 @@ export class Engine {
 
   breakBlock(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "flower");
     if (!hit) {
       // A tap that hits nothing — sky, open water, too far away — used to be
       // totally silent, which reads as "the game is broken" rather than "aim
@@ -490,10 +508,23 @@ export class Engine {
     }
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
+    const first = (this.inv[id] ?? 0) === 0;
     this.inv[id] = (this.inv[id] ?? 0) + 1;
     this.blocksMined++;
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
+    const bar = this.hotbar.indexOf(id);
+    if (bar >= 0) {
+      this.slot = bar;
+      this.heldOn = false;
+    } else {
+      this.heldId = id;
+      this.heldOn = true;
+    }
+    if (first) {
+      const word = pickupWord(id);
+      if (word) this.cb.onPickup?.(word, titleCase(word));
+    }
     // attacking a mob with the same gesture
     this.pokeMobs();
   }
@@ -565,16 +596,20 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.heldOn && this.heldId != null ? this.heldId : this.hotbar[this.slot];
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
-      this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
+      this.cb.onToast(`No ${BLOCK_NAME[id] ?? titleCase(pickupWord(id) ?? "blocks")} left`, "Mine some more to collect it!", "info");
       sfx.click();
       return;
     }
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    if (this.heldOn && (this.inv[id] ?? 0) <= 0) {
+      this.heldOn = false;
+      this.heldId = null;
+    }
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -759,7 +794,15 @@ export class Engine {
     );
   }
 
-  private raycast(maxDist: number): { x: number; y: number; z: number; n: [number, number, number] } | null {
+  /**
+   * none    — solids only (placing against a face)
+   * flower  — solids plus pickable flowers
+   * all     — also water, so looking at a river names it
+   */
+  private raycast(
+    maxDist: number,
+    soft: "none" | "flower" | "all" = "none"
+  ): { x: number; y: number; z: number; n: [number, number, number]; t: number } | null {
     const o = this.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
     const d = this.lookDir();
     let x = Math.floor(o.x);
@@ -776,9 +819,15 @@ export class Engine {
     let tMZ = tDZ === Infinity ? Infinity : (stepZ > 0 ? z + 1 - o.z : o.z - z) * tDZ;
     let n: [number, number, number] = [0, 0, 0];
     let t = 0;
+    const hits = (id: number) => {
+      if (id === B.AIR) return false;
+      if (id === B.WATER) return soft === "all";
+      if (id === B.FLOWER_R || id === B.FLOWER_Y) return soft !== "none";
+      return true;
+    };
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (hits(id)) return { x, y, z, n, t };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -797,6 +846,36 @@ export class Engine {
       }
     }
     return null;
+  }
+
+  /** English name of the block, creature, or sky in front of the camera. */
+  private computeLookName(): string | null {
+    const dir = this.lookDir();
+    const eye = this.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
+    const hit = this.raycast(6, "all");
+    let best = hit ? hit.t : 6;
+    let word: string | null = hit ? blockWord(this.world.getBlockGen(hit.x, hit.y, hit.z)) : null;
+
+    const consider = (pos: THREE.Vector3, kind: string) => {
+      const to = pos.clone().sub(eye);
+      const dist = to.length();
+      if (dist > best || dist > 6 || dist < 0.2) return;
+      to.normalize();
+      if (to.dot(dir) < 0.82) return;
+      const w = mobWord(kind);
+      if (!w) return;
+      best = dist;
+      word = w;
+    };
+    for (const m of this.mobs) consider(m.group.position, m.kind);
+    if (this.pet) consider(this.pet.group.position, this.pet.kind);
+    for (const r of this.remotes.values()) consider(r.pos, "villager");
+
+    if (!word) {
+      const elev = Math.sin(this.dayFrac * Math.PI * 2);
+      word = skyWord(this.pitch, this.raining, elev);
+    }
+    return word ? titleCase(word) : null;
   }
 
   // ---------------- physics ----------------
@@ -1611,9 +1690,15 @@ export class Engine {
     this.updateParticles(dt);
 
     // ---- HUD ----
+    if (this.heldId != null && (this.inv[this.heldId] ?? 0) <= 0) {
+      this.heldId = null;
+      this.heldOn = false;
+    }
+    const lookName = this.playing && !this.paused && !this.dead ? this.computeLookName() : null;
     this.hudT += dt;
-    if (this.hudT > 0.25) {
+    if (this.hudT > 0.15 || lookName !== this.lastLookName) {
       this.hudT = 0;
+      this.lastLookName = lookName;
       const hour = Math.floor((6 + this.dayFrac * 24) % 24);
       const phase: HudData["phase"] =
         elev < -0.02 ? "night" : elev > 0.3 ? "day" : this.prevElev > elev ? "sunset" : "morning";
@@ -1629,6 +1714,9 @@ export class Engine {
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
+        lookName,
+        heldId: this.heldId,
+        heldOn: this.heldOn,
       });
     }
 

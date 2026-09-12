@@ -10,14 +10,16 @@ interface Props {
   wordsTotal: number;
   awardsCount: number;
   touch: boolean;
+  heldIcon?: string | null;
   onSlot: (i: number) => void;
+  onHeld?: () => void;
   onWords: () => void;
   onAwards: () => void;
   onCraft: () => void;
   onPause: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, heldIcon, onSlot, onHeld, onWords, onAwards, onCraft, onPause }: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
   return (
@@ -102,10 +104,21 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </button>
       </div>
 
-      {/* selected block name */}
-      <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">
-        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[hotbar[hud.slot]]}</span>
-        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{hud.inv[hotbar[hud.slot]] ?? 0}</span>
+      {/* look-at name + selected / held block */}
+      <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5">
+        {hud.lookName && (
+          <span className="font-display text-lg sm:text-xl text-[#ffd83d] pixel-shadow anim-pop">{hud.lookName}</span>
+        )}
+        <div className="flex items-center gap-2">
+          <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">
+            {hud.heldOn && hud.heldId != null
+              ? BLOCK_NAME[hud.heldId] ?? hud.lookName
+              : BLOCK_NAME[hotbar[hud.slot]]}
+          </span>
+          <span className="text-[11px] font-black text-white/70 pixel-shadow">
+            x{hud.heldOn && hud.heldId != null ? hud.inv[hud.heldId] ?? 0 : hud.inv[hotbar[hud.slot]] ?? 0}
+          </span>
+        </div>
       </div>
 
       {/* hotbar with inventory counts */}
@@ -115,7 +128,7 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
             <button
               key={`${id}-${i}`}
               onClick={() => onSlot(i)}
-              className={`mc-slot ${i === hud.slot ? "sel" : ""}`}
+              className={`mc-slot ${!hud.heldOn && i === hud.slot ? "sel" : ""}`}
               aria-label={BLOCK_NAME[id]}
               style={{ width: touch ? 38 : 46, height: touch ? 38 : 46 }}
             >
@@ -129,6 +142,19 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
               )}
             </button>
           ))}
+          {hud.heldId != null && heldIcon && (hud.inv[hud.heldId] ?? 0) > 0 && (
+            <button
+              onClick={onHeld}
+              className={`mc-slot ${hud.heldOn ? "sel" : ""}`}
+              aria-label={BLOCK_NAME[hud.heldId] ?? "Held"}
+              style={{ width: touch ? 38 : 46, height: touch ? 38 : 46 }}
+            >
+              <img src={heldIcon} alt="" className="w-[80%] h-[80%]" draggable={false} />
+              <span className="absolute bottom-0 right-0.5 text-[10px] font-black text-white pixel-shadow leading-none">
+                {hud.inv[hud.heldId] ?? 0}
+              </span>
+            </button>
+          )}
         </div>
       </div>
     </div>

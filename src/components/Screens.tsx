@@ -419,9 +419,9 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Look at a tree, flower or friend and its
+            English name appears. Walk near today's word to hear it — keep exploring, then tap{" "}
+            <b className="text-[#7dff8a]">Say it</b> when you are ready. Press {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
         <Section title="Word Chests">
