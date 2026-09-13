@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, BLOCK_WORD, isTargetBlock } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -14,6 +14,8 @@ export interface HudData {
   day: number;
   hour: number;
   slot: number;
+  /** Last-mined block that is not on the regular hotbar (flowers, coal, …). */
+  extra: number | null;
   phase: "morning" | "day" | "sunset" | "night";
   night: number;
   raining: boolean;
@@ -44,6 +46,8 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  /** First time a child picks up a named block — speak the English word. */
+  onPickup?: (word: string) => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -153,6 +157,7 @@ export class Engine {
   // progression state
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
+  private extraId: number | null = null;
   private inv: Record<number, number> = {};
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
@@ -412,7 +417,23 @@ export class Engine {
   }
 
   selectSlot(i: number): void {
+    if (i === 10 && this.extraId != null) {
+      this.slot = 10;
+      return;
+    }
     this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+  }
+
+  inventory(): Record<number, number> {
+    return { ...this.inv };
+  }
+
+  replaceInv(inv: Record<number, number>): void {
+    this.inv = { ...inv };
+    if (this.extraId != null && (this.inv[this.extraId] ?? 0) <= 0) {
+      this.extraId = null;
+      if (this.slot === 10) this.slot = 0;
+    }
   }
 
   addLook(dx: number, dy: number): void {
@@ -492,6 +513,14 @@ export class Engine {
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
     this.inv[id] = (this.inv[id] ?? 0) + 1;
     this.blocksMined++;
+    if (!this.hotbar.includes(id)) {
+      this.extraId = id;
+      this.slot = 10;
+    } else {
+      this.slot = this.hotbar.indexOf(id);
+    }
+    const word = BLOCK_WORD[id];
+    if (word) this.cb.onPickup?.(word);
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
     // attacking a mob with the same gesture
@@ -507,7 +536,8 @@ export class Engine {
       if (d.normalize().dot(look) > 0.55) {
         if (m.kind === "villager") {
           sfx.pop();
-          this.villagerCd = 0.5;
+          this.villagerCd = 10;
+          this.cb.onVillager?.();
           return;
         }
         m.hp -= 1;
@@ -565,7 +595,8 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.slot === 10 && this.extraId != null ? this.extraId : this.hotbar[this.slot];
+    if (id == null) return;
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
       this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
@@ -575,6 +606,10 @@ export class Engine {
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    if (this.slot === 10 && (this.inv[id] ?? 0) <= 0) {
+      this.extraId = null;
+      this.slot = 0;
+    }
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -698,6 +733,7 @@ export class Engine {
     this.inv = {};
     this.giveStarterInv();
     this.slot = 0;
+    this.extraId = null;
     this.resetPlayer();
     try {
       localStorage.removeItem(SAVE_KEY);
@@ -778,7 +814,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (isTargetBlock(id)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1622,6 +1658,7 @@ export class Engine {
         day: this.day,
         hour,
         slot: this.slot,
+        extra: this.extraId,
         phase,
         night: nightT,
         raining: this.raining,

@@ -421,7 +421,15 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
           <p>
             Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
             card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            {touch ? "the book button" : "E"} any time. Breaking a new block also says its English name.
+          </p>
+        </Section>
+        <Section title="Help Your Friend">
+          <p>
+            A friendly person lives in your world. Walk up to them and they will ask for something — a{" "}
+            <b className="text-[#ffd83d]">flower</b>, some <b className="text-[#ffd83d]">wood</b>, a{" "}
+            <b className="text-[#7dff8a]">ladder</b>, or a <b className="text-[#7dff8a]">lamp</b>. Find it or make it,
+            then bring it back. Helping them teaches the word by playing!
           </p>
         </Section>
         <Section title="Word Chests">

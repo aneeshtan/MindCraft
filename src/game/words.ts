@@ -255,6 +255,7 @@ export interface Stats {
 }
 
 const KEY = "wc_words_v3";
+const HEARD_KEY = "wc_heard_v1";
 
 export const DEFAULT_SETTINGS: Settings = {
   friendly: true,
@@ -310,6 +311,45 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  clearKeys(["wc_day_", HEARD_KEY, "wc_quests_"]);
+}
+
+function clearKeys(prefixes: string[]): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && prefixes.some((p) => k.startsWith(p))) keys.push(k);
+    }
+    keys.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* noop */
+  }
+}
+
+/** First time this English name is heard in play. Used for pickup TTS. */
+export function markHeard(word: string): boolean {
+  const w = word.trim().toLowerCase();
+  if (!w) return false;
+  try {
+    const raw = localStorage.getItem(HEARD_KEY);
+    const set = new Set<string>(raw ? (JSON.parse(raw) as string[]) : []);
+    if (set.has(w)) return false;
+    set.add(w);
+    localStorage.setItem(HEARD_KEY, JSON.stringify(Array.from(set)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function heardWords(): string[] {
+  try {
+    const raw = localStorage.getItem(HEARD_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function todayKey(): string {

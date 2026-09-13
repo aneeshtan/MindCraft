@@ -5,8 +5,12 @@ import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
-  resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
+  resetProgress, markHeard, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import {
+  loadQuestState, saveQuestState, resetQuestState, activeQuest, offerNext, completeActive,
+  canDeliver, takeQuestItems, applyReward, type QuestState,
+} from "./game/quests";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -63,6 +67,8 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [quests, setQuests] = useState<QuestState>(() => loadQuestState());
+  const [sayChip, setSayChip] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -231,21 +237,63 @@ export default function App() {
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
+      onPickup: (word) => {
+        if (!markHeard(word)) return;
+        speak(word);
+        addToast(word, `You found ${word}!`, "info");
+      },
       onVillager: () => {
+        const eng = engineRef.current;
+        const inv = eng?.inventory() ?? {};
+        const current = loadQuestState();
+        const active = activeQuest(current);
+        const say = (text: string) => {
+          setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text }));
+          speak(text);
+        };
+
+        if (active) {
+          if (canDeliver(active, inv) && eng) {
+            const nextInv = applyReward(takeQuestItems(active, inv), active.reward);
+            eng.replaceInv(nextInv);
+            const done = completeActive(current);
+            saveQuestState(done);
+            setQuests(done);
+            say(active.thanks);
+            eng.launchFireworks(2);
+            addToast(
+              `${active.emoji} ${active.word}`,
+              `You helped your friend! +${active.reward[1]} ${BLOCK_NAME[active.reward[0]]}`,
+              "award"
+            );
+            const tw = ctx.current.today.words.find((d) => !d.done && d.word.w === active.word);
+            if (tw) setSayChip({ word: tw.word, isNew: tw.isNew });
+            return;
+          }
+          say(active.hint);
+          return;
+        }
+
+        const offered = offerNext(current);
+        if (offered.quest) {
+          saveQuestState(offered.state);
+          setQuests(offered.state);
+          say(offered.quest.ask);
+          addToast("Friend needs help!", offered.quest.ask, "info");
+          return;
+        }
+
         const t = ctx.current.today;
-        const done = t.words.filter((d) => d.done).length;
+        const doneCount = t.words.filter((d) => d.done).length;
         const total = t.words.length;
         const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
+          `Hi! You said ${doneCount} of ${total} words today!`,
+          "You helped me so much. Want to build a house?",
           "Glowing chests hide word treasure!",
           "Zombies are scared of the sun. Silly, right?",
-          "Build me a house! I love blocks!",
           "Find a tree and tell me what it is!",
         ];
-        const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
-        speak(pick);
+        say(lines[(doneCount + Math.floor(Date.now() / 60000)) % lines.length]);
       },
     });
     engineRef.current = eng;
@@ -475,6 +523,9 @@ export default function App() {
     if (ctx.current.today.words.filter((d) => d.isNew && d.done).length === 0) {
       addToast("Word Adventure", "Say 5 words today — find them in the world!", "info");
     }
+    if (!loadQuestState().completed.length) {
+      addToast("A friend lives here", "Walk up to them — they may need your help!", "info");
+    }
   };
 
   const handleNewWorld = () => {
@@ -534,6 +585,9 @@ export default function App() {
 
   const handleReset = () => {
     resetProgress();
+    resetQuestState();
+    setQuests(loadQuestState());
+    setSayChip(null);
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
@@ -562,6 +616,7 @@ export default function App() {
   // ---------- derived ----------
   const hotbar = useMemo(() => hotbarFor(stats.claimed), [stats.claimed]);
   const icons = useMemo(() => hotbar.map((id) => getBlockIcon(id)), [hotbar]);
+  const friendQuest = activeQuest(quests);
   const news = today.words.filter((d) => d.isNew);
   const wordsDone = news.filter((d) => d.done).length;
   const wordsTotal = news.length;
@@ -578,10 +633,14 @@ export default function App() {
             hud={hud}
             hotbar={hotbar}
             icons={icons}
+            extraIcon={hud?.extra != null ? getBlockIcon(hud.extra) : null}
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
             touch={touch}
+            questLabel={friendQuest?.word ?? null}
+            questHave={friendQuest && hud ? friendQuest.anyOf.reduce((n, id) => n + (hud.inv[id] ?? 0), 0) : 0}
+            questNeed={friendQuest?.count ?? 1}
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);
@@ -620,8 +679,9 @@ export default function App() {
           )}
 
           {/* first-play onboarding */}
-          {touch && !hintsDone && !overlayOpen && (
+          {!hintsDone && !overlayOpen && (
             <OnboardHints
+              touch={touch}
               onDone={() => {
                 setHintsDone(true);
                 try {
@@ -631,6 +691,21 @@ export default function App() {
                 }
               }}
             />
+          )}
+
+          {sayChip && !overlayOpen && (
+            <div className="absolute left-1/2 -translate-x-1/2 bottom-36 pointer-events-auto" style={{ zIndex: 28 }}>
+              <button
+                className="mc-btn mc-btn-green px-4 py-2.5 text-sm anim-pop"
+                onClick={() => {
+                  sfx.pop();
+                  setDiscovery(sayChip);
+                  setSayChip(null);
+                }}
+              >
+                Say “{sayChip.word.w}”!
+              </button>
+            </div>
           )}
         </>
       )}

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { sfx } from "../game/audio";
 import { IconArrowUp, IconRotate, IconStar } from "./icons";
 
-const STEPS = [
+const TOUCH_STEPS = [
   {
     Icon: IconArrowUp,
     color: "#6ee7ff",
@@ -18,15 +18,49 @@ const STEPS = [
   {
     Icon: IconStar,
     color: "#ffd83d",
+    title: "Help your friend!",
+    text: "Walk up to the person nearby. They may ask for a flower!",
+  },
+  {
+    Icon: IconStar,
+    color: "#ffd83d",
     title: "Say words!",
     text: "Tap the green book and say today's words to win treasure",
   },
 ];
 
-export default function OnboardHints({ onDone }: { onDone: () => void }) {
+const DESKTOP_STEPS = [
+  {
+    Icon: IconArrowUp,
+    color: "#6ee7ff",
+    title: "Move",
+    text: "W A S D walks. The mouse looks around.",
+  },
+  {
+    Icon: IconRotate,
+    color: "#7dff8a",
+    title: "Build",
+    text: "Left-click breaks a block. Right-click places one.",
+  },
+  {
+    Icon: IconStar,
+    color: "#ffd83d",
+    title: "Help your friend!",
+    text: "Walk up to the person nearby. They may ask for a flower!",
+  },
+  {
+    Icon: IconStar,
+    color: "#ffd83d",
+    title: "Say words!",
+    text: "Press E or tap the green book. Find words in the world too!",
+  },
+];
+
+export default function OnboardHints({ touch, onDone }: { touch: boolean; onDone: () => void }) {
   const [step, setStep] = useState(0);
-  const s = STEPS[step];
-  const last = step === STEPS.length - 1;
+  const steps = touch ? TOUCH_STEPS : DESKTOP_STEPS;
+  const s = steps[step];
+  const last = step === steps.length - 1;
   return (
     <div className="absolute left-1/2 -translate-x-1/2 bottom-36 w-[min(92vw,340px)]" style={{ zIndex: 27 }}>
       <div key={step} className="anim-bubble mc-panel p-4 text-center relative" style={{ borderColor: s.color }}>
@@ -34,7 +68,7 @@ export default function OnboardHints({ onDone }: { onDone: () => void }) {
           className="absolute -top-3 left-1/2 -translate-x-1/2 mc-panel px-2 py-0.5 font-display text-[11px] pixel-shadow"
           style={{ color: s.color, background: "#14161f" }}
         >
-          {step + 1} / {STEPS.length}
+          {step + 1} / {steps.length}
         </span>
         <div className="flex justify-center">
           <span className="anim-floaty inline-flex">
@@ -46,7 +80,7 @@ export default function OnboardHints({ onDone }: { onDone: () => void }) {
         </h3>
         <p className="mt-1 text-sm font-bold text-white/85 leading-snug">{s.text}</p>
         <div className="mt-3 flex items-center justify-center gap-1.5">
-          {STEPS.map((_, i) => (
+          {steps.map((_, i) => (
             <span
               key={i}
               className="w-2.5 h-2.5 border border-black"

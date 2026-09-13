@@ -91,6 +91,38 @@ export const BLOCK_NAME: Record<number, string> = {
   [B.LADDER]: "Ladder",
 };
 
+/** Short English names spoken the first time a child picks the block up. */
+export const BLOCK_WORD: Record<number, string> = {
+  [B.GRASS]: "grass",
+  [B.DIRT]: "dirt",
+  [B.STONE]: "stone",
+  [B.SAND]: "sand",
+  [B.LOG]: "wood",
+  [B.LEAVES]: "leaf",
+  [B.PLANK]: "planks",
+  [B.COBBLE]: "cobblestone",
+  [B.GLASS]: "glass",
+  [B.SNOW]: "snow",
+  [B.BRICK]: "bricks",
+  [B.COAL]: "coal",
+  [B.IRON]: "iron",
+  [B.GOLDORE]: "gold",
+  [B.GEM]: "gem",
+  [B.GOLD]: "gold",
+  [B.FLOWER_R]: "flower",
+  [B.FLOWER_Y]: "flower",
+  [B.LAMP]: "lamp",
+  [B.CRYSTAL]: "crystal",
+  [B.DIAMOND]: "diamond",
+  [B.LADDER]: "ladder",
+};
+
+/** Blocks the break/place ray should stop on. Flowers used to be skipped, so
+ *  a kid looking at a flower "hit nothing" every time. */
+export function isTargetBlock(id: number): boolean {
+  return id !== B.AIR && id !== B.WATER;
+}
+
 export const SOLID: Record<number, boolean> = {
   [B.GRASS]: true,
   [B.DIRT]: true,
@@ -196,6 +228,7 @@ export const RECIPES: Recipe[] = [
   { name: "Planks", icon: B.PLANK, needs: [[B.LOG, 1]], gives: [B.PLANK, 4] },
   { name: "Glass", icon: B.GLASS, needs: [[B.SAND, 4]], gives: [B.GLASS, 4] },
   { name: "Bricks", icon: B.BRICK, needs: [[B.STONE, 4]], gives: [B.BRICK, 4] },
-  { name: "Star Lamp", icon: B.LAMP, needs: [[B.GEM, 1], [B.GLASS, 4]], gives: [B.LAMP, 2] },
   { name: "Ladder", icon: B.LADDER, needs: [[B.PLANK, 2]], gives: [B.LADDER, 3] },
+  { name: "Camp Lamp", icon: B.LAMP, needs: [[B.COAL, 1], [B.PLANK, 2]], gives: [B.LAMP, 1] },
+  { name: "Star Lamp", icon: B.LAMP, needs: [[B.GEM, 1], [B.GLASS, 4]], gives: [B.LAMP, 2] },
 ];
