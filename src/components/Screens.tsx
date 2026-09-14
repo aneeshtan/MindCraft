@@ -102,6 +102,7 @@ interface TitleProps {
 }
 
 const SPLASHES = [
+  "Help your friend!",
   "Say words, win treasure!",
   "Now with bunny buddies!",
   "Zombies hate mornings!",
@@ -417,11 +418,19 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
             <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
           )}
         </Section>
+        <Section title="Help Your Friend">
+          <p>
+            A friendly person lives in your world. Walk up to them and they will ask for a{" "}
+            <b className="text-[#ffd83d]">flower</b>, then <b className="text-[#ffd83d]">wood</b>, then a{" "}
+            <b className="text-[#ffd83d]">ladder</b>. Finding and bringing those things teaches the English words — and
+            they will thank you with a camp lamp!
+          </p>
+        </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, look at the sun, or
+            stand in the rain and you will <b className="text-[#6ee7ff]">hear the word</b> without stopping play. Tap
+            the little “Say it?” chip if you want to speak it. Press {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
         <Section title="Word Chests">

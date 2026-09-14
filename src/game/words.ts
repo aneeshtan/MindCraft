@@ -1,5 +1,6 @@
 // Vocabulary system — fully data-driven. Add words/sentences here, no engine changes needed.
 import { seededShuffle } from "./noise";
+import { resetQuests } from "./quests";
 
 export interface VocabWord {
   w: string;
@@ -25,6 +26,7 @@ export const WORDS: VocabWord[] = [
   { w: "rain", emoji: "🌧️", level: 1, anchor: "rain" },
   { w: "snow", emoji: "❄️", level: 1, anchor: "snow" },
   { w: "wood", emoji: "🪵", level: 1, anchor: "wood" },
+  { w: "ladder", emoji: "🪜", level: 1 },
   { w: "leaf", emoji: "🍃", level: 1, anchor: "leaf" },
   { w: "dirt", emoji: "🟤", level: 1, anchor: "dirt" },
   { w: "cave", emoji: "🕳️", level: 1, anchor: "cave" },
@@ -310,6 +312,12 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  try {
+    localStorage.removeItem(`wc_day_${todayKey()}`);
+  } catch {
+    /* noop */
+  }
+  resetQuests();
 }
 
 export function todayKey(): string {

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, isRayTarget } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -18,6 +18,7 @@ export interface HudData {
   night: number;
   raining: boolean;
   inv: Record<number, number>;
+  extra: number | null;
   x: number;
   z: number;
   yaw: number;
@@ -44,6 +45,8 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  /** A block just entered the inventory — first pickup of a flower, ore, etc. */
+  onPickup?: (id: number, name: string) => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -154,6 +157,8 @@ export class Engine {
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
   private inv: Record<number, number> = {};
+  /** Off-hotbar find (flower, ore, …) so a kid can see and place what they just picked. */
+  private extraId: number | null = null;
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
 
@@ -362,11 +367,40 @@ export class Engine {
   private giveStarterInv(): void {
     if (Object.keys(this.inv).length === 0) {
       // Slot 0 is Grass, so it must be stocked — otherwise the very first
-      // "place" tap only ever answers "No Grass left".
+      // "place" tap only ever answers "No Grass left". Wood is left out on
+      // purpose: the friend's first real jobs are "find a flower" and
+      // "chop a tree", and handing those out would skip the adventure.
       this.inv = {
         [B.GRASS]: 20, [B.DIRT]: 20, [B.STONE]: 16, [B.SAND]: 12,
-        [B.LOG]: 8, [B.PLANK]: 12, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
+        [B.PLANK]: 8, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
       };
+    }
+    this.pickExtraFromInv();
+  }
+
+  private pickExtraFromInv(): void {
+    if (this.extraId != null && (this.inv[this.extraId] ?? 0) > 0 && !this.hotbar.includes(this.extraId)) return;
+    for (const key of Object.keys(this.inv)) {
+      const id = Number(key);
+      if ((this.inv[id] ?? 0) > 0 && !this.hotbar.includes(id)) {
+        this.extraId = id;
+        return;
+      }
+    }
+    this.extraId = null;
+    if (this.slot >= this.hotbar.length) this.slot = 0;
+  }
+
+  private holdExtra(id: number): void {
+    if (this.hotbar.includes(id)) return;
+    this.extraId = id;
+    this.slot = this.hotbar.length;
+  }
+
+  private clearEmptyExtra(): void {
+    if (this.extraId != null && (this.inv[this.extraId] ?? 0) <= 0) {
+      this.extraId = null;
+      if (this.slot >= this.hotbar.length) this.slot = 0;
     }
   }
 
@@ -412,7 +446,36 @@ export class Engine {
   }
 
   selectSlot(i: number): void {
-    this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+    const max = this.extraId != null ? this.hotbar.length : this.hotbar.length - 1;
+    this.slot = Math.max(0, Math.min(max, i));
+  }
+
+  inventory(): Record<number, number> {
+    return { ...this.inv };
+  }
+
+  countItems(ids: number[]): number {
+    return ids.reduce((n, id) => n + (this.inv[id] ?? 0), 0);
+  }
+
+  takeItems(ids: number[], n: number): boolean {
+    if (this.countItems(ids) < n) return false;
+    let left = n;
+    for (const id of ids) {
+      const have = this.inv[id] ?? 0;
+      const take = Math.min(have, left);
+      if (take > 0) this.inv[id] = have - take;
+      left -= take;
+      if (left <= 0) break;
+    }
+    this.clearEmptyExtra();
+    return true;
+  }
+
+  giveItems(id: number, n: number): void {
+    if (n <= 0) return;
+    this.inv[id] = (this.inv[id] ?? 0) + n;
+    this.holdExtra(id);
   }
 
   addLook(dx: number, dy: number): void {
@@ -433,6 +496,7 @@ export class Engine {
   applyUnlocks(claimed: string[]): void {
     this.unlocked = claimed.slice();
     this.hotbar = hotbarFor(claimed);
+    this.pickExtraFromInv();
     if (claimed.includes("pet") && !this.pet && this.playing) this.spawnPet();
   }
 
@@ -491,8 +555,10 @@ export class Engine {
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
     this.inv[id] = (this.inv[id] ?? 0) + 1;
+    this.holdExtra(id);
     this.blocksMined++;
     sfx.breakBlock();
+    this.cb.onPickup?.(id, BLOCK_NAME[id] ?? "block");
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
     // attacking a mob with the same gesture
     this.pokeMobs();
@@ -565,7 +631,9 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const usingExtra = this.slot >= this.hotbar.length;
+    const id = usingExtra ? this.extraId : this.hotbar[this.slot];
+    if (id == null) return;
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
       this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
@@ -575,6 +643,7 @@ export class Engine {
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    this.clearEmptyExtra();
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -594,7 +663,9 @@ export class Engine {
     for (const [id, n] of needs) if ((this.inv[id] ?? 0) < n) return false;
     for (const [id, n] of needs) this.inv[id] = (this.inv[id] ?? 0) - n;
     this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
+    this.holdExtra(gives[0]);
     sfx.ding();
+    this.cb.onPickup?.(gives[0], BLOCK_NAME[gives[0]] ?? "block");
     this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
     return true;
   }
@@ -778,7 +849,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (isRayTarget(id)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1626,6 +1697,7 @@ export class Engine {
         night: nightT,
         raining: this.raining,
         inv: { ...this.inv },
+        extra: this.extraId,
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,

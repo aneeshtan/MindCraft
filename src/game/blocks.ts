@@ -119,6 +119,11 @@ export const SOLID: Record<number, boolean> = {
 export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
 export const TRANSPARENT = new Set<number>([B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
 export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST]);
+
+/** Blocks the player's look-ray can aim at. Air and water are walk-through; flowers must still be pickable. */
+export function isRayTarget(id: number): boolean {
+  return id !== B.AIR && id !== B.WATER;
+}
 // Non-solid but still climbable — the player's own physics checks this set
 // directly rather than SOLID, since a ladder must never block movement.
 export const CLIMBABLE = new Set<number>([B.LADDER]);

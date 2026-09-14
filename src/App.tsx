@@ -7,6 +7,10 @@ import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import {
+  canDeliver, currentQuest, defaultQuestProgress, deliverQuest, loadQuestProgress, resetQuests,
+  saveQuestProgress, type QuestProgress,
+} from "./game/quests";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -63,6 +67,8 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [questProg, setQuestProg] = useState<QuestProgress>(() => loadQuestProgress());
+  const [wordChip, setWordChip] = useState<VocabWord | null>(null);
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -97,7 +103,15 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [villagerMsg]);
 
+  useEffect(() => {
+    if (!wordChip) return;
+    const id = window.setTimeout(() => setWordChip(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [wordChip]);
+
   const toastId = useRef(1);
+  const questRef = useRef(questProg);
+  questRef.current = questProg;
   const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
   ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today };
 
@@ -163,6 +177,61 @@ export default function App() {
     engineRef.current?.launchFireworks(1);
   }, [grant, refreshToday]);
 
+  const talkToFriend = useCallback(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const progress = questRef.current;
+    const q = currentQuest(progress);
+    if (q && canDeliver(eng.inventory(), q)) {
+      if (!eng.takeItems(q.needIds, q.needCount)) return;
+      const next = deliverQuest(progress, q);
+      saveQuestProgress(next);
+      setQuestProg(next);
+      if (q.reward) eng.giveItems(q.reward[0], q.reward[1]);
+      setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: q.thanks }));
+      speak(q.thanks);
+      const todayWord = ctx.current.today.words.find((d) => d.word.w === q.word);
+      handleWordSaid(q.word, true, !!todayWord?.isNew, true);
+      addToast("Friend is happy!", `${q.emoji}  ${q.word}`, "award");
+      eng.launchFireworks(2);
+      sfx.fanfare();
+      const nxt = currentQuest(next);
+      if (nxt) window.setTimeout(() => addToast("New job!", nxt.hint, "info"), 1400);
+      else addToast("Camp lamp!", "Your friend gave you a bright lamp.", "award");
+      return;
+    }
+    if (q) {
+      setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: q.ask }));
+      speak(q.ask);
+      addToast("Friend needs help", q.hint, "info");
+      return;
+    }
+    const t = ctx.current.today;
+    const done = t.words.filter((d) => d.done).length;
+    const total = t.words.length;
+    const lines = [
+      `Hi! You said ${done} of ${total} words today!`,
+      "Say a word and I'll make fireworks!",
+      "Glowing chests hide word treasure!",
+      "Zombies are scared of the sun. Silly, right?",
+      "Build me a house! I love blocks!",
+      "Find a tree and tell me what it is!",
+    ];
+    const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
+    setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
+    speak(pick);
+  }, [addToast, handleWordSaid]);
+
+  const noteQuestPickup = useCallback(
+    (id: number) => {
+      const q = currentQuest(questRef.current);
+      if (!q || !q.needIds.includes(id)) return;
+      speak(q.word);
+      addToast(`You found ${q.word}!`, q.readyHint, "info");
+    },
+    [addToast]
+  );
+
   // actions reachable from engine callbacks (always fresh via ref)
   const actions = useRef({
     openLearn: () => undefined as void,
@@ -185,7 +254,9 @@ export default function App() {
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      speak(cand.word.w);
+      addToast(cand.isNew ? "You found a word!" : "Hello again!", `${cand.word.emoji}  ${cand.word.w}`, "info");
+      setWordChip(cand.word);
     }
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
@@ -231,22 +302,8 @@ export default function App() {
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
-      onVillager: () => {
-        const t = ctx.current.today;
-        const done = t.words.filter((d) => d.done).length;
-        const total = t.words.length;
-        const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
-          "Glowing chests hide word treasure!",
-          "Zombies are scared of the sun. Silly, right?",
-          "Build me a house! I love blocks!",
-          "Find a tree and tell me what it is!",
-        ];
-        const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
-        speak(pick);
-      },
+      onVillager: () => talkToFriend(),
+      onPickup: (id) => noteQuestPickup(id),
     });
     engineRef.current = eng;
     eng.init();
@@ -271,7 +328,7 @@ export default function App() {
       eng.dispose();
       engineRef.current = null;
     };
-  }, [addToast, refreshToday]);
+  }, [addToast, refreshToday, talkToFriend, noteQuestPickup]);
 
   // ---------- multiplayer wiring ----------
   useEffect(() => {
@@ -475,6 +532,8 @@ export default function App() {
     if (ctx.current.today.words.filter((d) => d.isNew && d.done).length === 0) {
       addToast("Word Adventure", "Say 5 words today — find them in the world!", "info");
     }
+    const q = currentQuest(questRef.current);
+    if (q) addToast("A friend is nearby", q.hint, "info");
   };
 
   const handleNewWorld = () => {
@@ -489,6 +548,8 @@ export default function App() {
     refreshToday();
     setHasSave(true);
     addToast("New World", "A brand-new land to explore!", "info");
+    const q = currentQuest(questRef.current);
+    if (q) addToast("A friend is nearby", q.hint, "info");
   };
 
   const handleResume = () => {
@@ -534,6 +595,8 @@ export default function App() {
 
   const handleReset = () => {
     resetProgress();
+    resetQuests();
+    setQuestProg(defaultQuestProgress());
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
@@ -567,6 +630,10 @@ export default function App() {
   const wordsTotal = news.length;
   const touch = engineRef.current?.isTouch ?? (typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0));
   const inGame = screen === "game";
+  const friendQuest = currentQuest(questProg);
+  const friendReady = !!(friendQuest && hud && canDeliver(hud.inv, friendQuest));
+  const extraId = hud?.extra ?? null;
+  const extraIcon = extraId != null ? getBlockIcon(extraId) : "";
 
   return (
     <div className="fixed inset-0 overflow-hidden bg-[#10131a]">
@@ -597,6 +664,14 @@ export default function App() {
               setShowCraft(true);
             }}
             onPause={() => actions.current.openPause()}
+            friendQuest={
+              friendQuest
+                ? { emoji: friendQuest.emoji, hint: friendReady ? friendQuest.readyHint : friendQuest.hint, ready: friendReady }
+                : null
+            }
+            extraId={extraId}
+            extraIcon={extraIcon}
+            extraCount={extraId != null ? hud?.inv[extraId] ?? 0 : 0}
           />
           {touch && !overlayOpen && <TouchControls engine={engineRef.current} />}
           {roomCode && !overlayOpen && <FriendsBar friends={roomFriends} code={roomCode} onWarp={handleWarp} />}
@@ -617,6 +692,23 @@ export default function App() {
                 </div>
               </div>
             </div>
+          )}
+
+          {/* optional say-it chip — play keeps going until they tap */}
+          {wordChip && !overlayOpen && (
+            <button
+              className="absolute left-1/2 -translate-x-1/2 bottom-36 mc-btn mc-btn-green px-3 py-2 pointer-events-auto anim-pop"
+              style={{ zIndex: 26 }}
+              onClick={() => {
+                sfx.pop();
+                const w = wordChip;
+                setWordChip(null);
+                const row = today.words.find((d) => d.word.w === w.w);
+                setDiscovery({ word: w, isNew: !!row?.isNew });
+              }}
+            >
+              Say “{wordChip.w}”? {wordChip.emoji}
+            </button>
           )}
 
           {/* first-play onboarding */}
