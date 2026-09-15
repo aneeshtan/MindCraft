@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, isRayTarget, BLOCK_WORD } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -18,6 +18,8 @@ export interface HudData {
   night: number;
   raining: boolean;
   inv: Record<number, number>;
+  /** Off-hotbar block currently in the extra held slot (0 = none). */
+  extra: number;
   x: number;
   z: number;
   yaw: number;
@@ -154,6 +156,9 @@ export class Engine {
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
   private inv: Record<number, number> = {};
+  /** Last off-hotbar drop (flowers, ores, …) so the child can still hold/place it. */
+  private extra = 0;
+  private saidPickup = new Set<number>();
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
 
@@ -365,7 +370,7 @@ export class Engine {
       // "place" tap only ever answers "No Grass left".
       this.inv = {
         [B.GRASS]: 20, [B.DIRT]: 20, [B.STONE]: 16, [B.SAND]: 12,
-        [B.LOG]: 8, [B.PLANK]: 12, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
+        [B.PLANK]: 12, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
       };
     }
   }
@@ -412,7 +417,33 @@ export class Engine {
   }
 
   selectSlot(i: number): void {
+    if (i === this.hotbar.length && this.extra) {
+      this.slot = i;
+      return;
+    }
     this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+  }
+
+  inventory(): Record<number, number> {
+    return { ...this.inv };
+  }
+
+  takeBlocks(pairs: [number, number][]): boolean {
+    for (const [id, n] of pairs) if ((this.inv[id] ?? 0) < n) return false;
+    for (const [id, n] of pairs) {
+      this.inv[id] = (this.inv[id] ?? 0) - n;
+      if (this.extra === id && (this.inv[id] ?? 0) <= 0) {
+        this.extra = 0;
+        if (this.slot >= this.hotbar.length) this.slot = 0;
+      }
+    }
+    return true;
+  }
+
+  private holdIfOffHotbar(id: number): void {
+    if (this.hotbar.includes(id)) return;
+    this.extra = id;
+    this.slot = this.hotbar.length;
   }
 
   addLook(dx: number, dy: number): void {
@@ -433,6 +464,10 @@ export class Engine {
   applyUnlocks(claimed: string[]): void {
     this.unlocked = claimed.slice();
     this.hotbar = hotbarFor(claimed);
+    if (this.extra && this.hotbar.includes(this.extra)) {
+      if (this.slot >= this.hotbar.length) this.slot = this.hotbar.indexOf(this.extra);
+      this.extra = 0;
+    }
     if (claimed.includes("pet") && !this.pet && this.playing) this.spawnPet();
   }
 
@@ -491,9 +526,18 @@ export class Engine {
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
     this.inv[id] = (this.inv[id] ?? 0) + 1;
+    this.holdIfOffHotbar(id);
     this.blocksMined++;
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
+    const spoken = BLOCK_WORD[id];
+    if (spoken && !this.saidPickup.has(id)) {
+      this.saidPickup.add(id);
+      speak(spoken);
+      if (spoken !== "grass" && spoken !== "dirt" && spoken !== "rock" && spoken !== "sand") {
+        this.cb.onToast(spoken.charAt(0).toUpperCase() + spoken.slice(1), "You picked it up!", "info");
+      }
+    }
     // attacking a mob with the same gesture
     this.pokeMobs();
   }
@@ -507,7 +551,8 @@ export class Engine {
       if (d.normalize().dot(look) > 0.55) {
         if (m.kind === "villager") {
           sfx.pop();
-          this.villagerCd = 0.5;
+          this.villagerCd = 18;
+          this.cb.onVillager?.();
           return;
         }
         m.hp -= 1;
@@ -540,6 +585,16 @@ export class Engine {
         return;
       }
     }
+    // hand a fetch-job item to the world friend (use / place gesture)
+    for (const m of this.mobs) {
+      if (m.kind !== "villager") continue;
+      if (m.group.position.distanceTo(this.pos) < 3.2) {
+        sfx.pop();
+        this.villagerCd = 18;
+        this.cb.onVillager?.();
+        return;
+      }
+    }
     this.placeBlock();
   }
 
@@ -565,16 +620,20 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.slot === this.hotbar.length && this.extra ? this.extra : this.hotbar[this.slot];
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
-      this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
+      this.cb.onToast(`No ${BLOCK_NAME[id] ?? "blocks"} left`, "Mine some more to collect it!", "info");
       sfx.click();
       return;
     }
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    if (this.extra === id && this.inv[id] <= 0) {
+      this.extra = 0;
+      if (this.slot >= this.hotbar.length) this.slot = 0;
+    }
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -594,6 +653,7 @@ export class Engine {
     for (const [id, n] of needs) if ((this.inv[id] ?? 0) < n) return false;
     for (const [id, n] of needs) this.inv[id] = (this.inv[id] ?? 0) - n;
     this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
+    this.holdIfOffHotbar(gives[0]);
     sfx.ding();
     this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
     return true;
@@ -642,6 +702,7 @@ export class Engine {
           yaw: this.yaw,
           pitch: this.pitch,
           inv: this.inv,
+          extra: this.extra,
           slot: this.slot,
           mods: this.world.saveMods(),
         })
@@ -665,6 +726,18 @@ export class Engine {
       this.pitch = o.pitch;
       this.inv = o.inv ?? {};
       this.slot = o.slot ?? 0;
+      this.extra = Number(o.extra) || 0;
+      if (this.extra && (this.inv[this.extra] ?? 0) <= 0) this.extra = 0;
+      if (!this.extra) {
+        for (const key of Object.keys(this.inv)) {
+          const id = Number(key);
+          if ((this.inv[id] ?? 0) > 0 && !this.hotbar.includes(id)) {
+            this.extra = id;
+            break;
+          }
+        }
+      }
+      if (this.slot > this.hotbar.length || (this.slot === this.hotbar.length && !this.extra)) this.slot = 0;
       this.world = new World(this.seed);
       this.world.loadMods(o.mods);
       return true;
@@ -696,6 +769,8 @@ export class Engine {
     this.day = 1;
     this.hearts = 10;
     this.inv = {};
+    this.extra = 0;
+    this.saidPickup.clear();
     this.giveStarterInv();
     this.slot = 0;
     this.resetPlayer();
@@ -778,7 +853,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (isRayTarget(id)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1626,6 +1701,7 @@ export class Engine {
         night: nightT,
         raining: this.raining,
         inv: { ...this.inv },
+        extra: this.extra,
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,

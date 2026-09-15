@@ -18,8 +18,8 @@ const STEPS = [
   {
     Icon: IconStar,
     color: "#ffd83d",
-    title: "Say words!",
-    text: "Tap the green book and say today's words to win treasure",
+    title: "Help a friend!",
+    text: "Walk up to the blocky friend nearby. They will ask for a flower, wood, a ladder, then a lamp!",
   },
 ];
 

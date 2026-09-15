@@ -103,6 +103,7 @@ interface TitleProps {
 
 const SPLASHES = [
   "Say words, win treasure!",
+  "Help your world friend!",
   "Now with bunny buddies!",
   "Zombies hate mornings!",
   "100% homework-free!",
@@ -253,7 +254,9 @@ export function TitleScreen(p: TitleProps) {
               <span className="ml-1 font-display text-sm text-white/85 pixel-shadow">{p.wordsDone}/{p.wordsTotal}</span>
             </div>
             <p className="text-[11px] font-bold text-white/55 mt-1">
-              {p.wordsDone >= p.wordsTotal && p.wordsTotal > 0 ? "All done! Amazing!" : "Find words in the world or tap My Words."}
+              {p.wordsDone >= p.wordsTotal && p.wordsTotal > 0
+                ? "All done! Amazing!"
+                : "Find words in the world, or help the blocky friend nearby."}
             </p>
           </div>
           <div className="mc-panel px-3 py-2 flex items-center gap-3 text-[11px] font-extrabold text-white/75" style={{ background: "rgba(12,14,22,0.88)" }}>
@@ -412,16 +415,24 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Break, Build, Jump">
           {touch ? (
-            <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
+            <p>Red pickaxe breaks blocks. Green hand places blocks, opens chests, pets bunnies, and talks to your friend. Blue button jumps.</p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>Left-click breaks, right-click places or talks to your friend, Space jumps, 1-9 picks a block.</p>
           )}
+        </Section>
+        <Section title="Your World Friend">
+          <p>
+            A blocky friend lives nearby. Walk up and talk to them — they will ask for a{" "}
+            <b className="text-[#ffd83d]">flower</b>, then <b className="text-[#ffd83d]">wood</b>, then a{" "}
+            <b className="text-[#ffd83d]">ladder</b>, then a <b className="text-[#ffd83d]">Star Lamp</b>. Bring what they
+            asked for and they will be so happy! Helping them teaches you the words as you play.
+          </p>
         </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and you
+            will hear the word — keep playing, then tap <b className="text-[#7dff8a]">Say it?</b> when you are ready.
+            Press {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
         <Section title="Word Chests">

@@ -123,6 +123,30 @@ export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST]);
 // directly rather than SOLID, since a ladder must never block movement.
 export const CLIMBABLE = new Set<number>([B.LADDER]);
 
+/** Blocks the pickaxe / place-ray should stop on. Flowers used to be skipped,
+ *  so a child looking at a daisy always mined the dirt behind it instead. */
+export function isRayTarget(id: number): boolean {
+  return id !== B.AIR && id !== B.WATER;
+}
+
+/** Spoken English name when a child first picks this block up. */
+export const BLOCK_WORD: Record<number, string> = {
+  [B.GRASS]: "grass",
+  [B.DIRT]: "dirt",
+  [B.STONE]: "rock",
+  [B.SAND]: "sand",
+  [B.LOG]: "wood",
+  [B.LEAVES]: "leaf",
+  [B.SNOW]: "snow",
+  [B.FLOWER_R]: "flower",
+  [B.FLOWER_Y]: "flower",
+  [B.LAMP]: "lamp",
+  [B.GOLD]: "gold",
+  [B.GOLDORE]: "gold",
+  [B.LADDER]: "ladder",
+  [B.CHEST]: "box",
+};
+
 const T = TILE;
 
 export function tileFor(id: number, face: number): number {

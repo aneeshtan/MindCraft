@@ -252,6 +252,8 @@ export interface Stats {
   claimed: string[];
   playSec: Record<string, number>;
   settings: Settings;
+  /** Times the child handed the world-friend a requested item. */
+  helped: number;
 }
 
 const KEY = "wc_words_v3";
@@ -278,6 +280,7 @@ function defaults(): Stats {
     claimed: [],
     playSec: {},
     settings: { ...DEFAULT_SETTINGS },
+    helped: 0,
   };
 }
 
@@ -310,6 +313,16 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  try {
+    const drop: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("wc_day_") || k === "wc_friend_jobs_v1")) drop.push(k);
+    }
+    drop.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* storage unavailable */
+  }
 }
 
 export function todayKey(): string {
@@ -464,6 +477,13 @@ export function addChestOpened(): Stats {
   return s;
 }
 
+export function recordHelp(): Stats {
+  const s = loadStats();
+  s.helped = (s.helped ?? 0) + 1;
+  saveStats(s);
+  return s;
+}
+
 export function addPlaySeconds(sec: number): void {
   if (sec <= 0) return;
   const s = loadStats();
@@ -498,6 +518,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "great_speaker", name: "Great Speaker", desc: "Say 10 sentences", icon: "mic", reward: "crystal", rewardName: "Crystal Block", check: (s) => s.sentences >= 10 },
   { id: "seven_day", name: "Seven-Day Explorer", desc: "Practice on 7 different days", icon: "sun", reward: "diamond", rewardName: "Diamond Block", check: (s) => s.days.length >= 7 },
   { id: "chest_finder", name: "Treasure Talker", desc: "Open a Word Chest", icon: "chest", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.chests >= 1 },
+  { id: "kind_friend", name: "Kind Friend", desc: "Help your world friend four times", icon: "heart", reward: "lamp", rewardName: "Star Lamp", check: (s) => (s.helped ?? 0) >= 4 },
 ];
 
 export function findNewAchievements(s: Stats): Achievement[] {

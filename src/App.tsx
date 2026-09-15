@@ -4,9 +4,10 @@ import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
-  getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
+  getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened, recordHelp,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { currentFriendJob, loadFriendQuest, resetFriendQuest, talkToFriend, type FriendJob } from "./game/quests";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -57,7 +58,9 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => getStats());
   const [today, setToday] = useState<TodaySet>(() => getTodaySet());
   const [discovery, setDiscovery] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
+  const [foundWord, setFoundWord] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
   const [chest, setChest] = useState<{ key: string; x: number; y: number; z: number; word: VocabWord; isNew: boolean } | null>(null);
+  const [friendJob, setFriendJob] = useState<FriendJob | null>(() => currentFriendJob());
   const [limitHit, setLimitHit] = useState(false);
   const [portrait, setPortrait] = useState(false);
   const [hasSave, setHasSave] = useState(false);
@@ -93,7 +96,7 @@ export default function App() {
 
   useEffect(() => {
     if (!villagerMsg) return;
-    const id = window.setTimeout(() => setVillagerMsg(null), 5200);
+    const id = window.setTimeout(() => setVillagerMsg(null), 8000);
     return () => window.clearTimeout(id);
   }, [villagerMsg]);
 
@@ -169,6 +172,7 @@ export default function App() {
     openPause: () => undefined as void,
     anchor: (_a: string) => undefined as void,
     chest: (_k: string, _x: number, _y: number, _z: number) => undefined as void,
+    villager: () => undefined as void,
   });
   actions.current.openLearn = () => {
     initAudio();
@@ -185,7 +189,9 @@ export default function App() {
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      speak(cand.word.w);
+      setFoundWord({ word: cand.word, isNew: cand.isNew });
+      addToast(cand.word.w, "You found it in the world — say it when you want!", "info");
     }
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
@@ -195,6 +201,30 @@ export default function App() {
     const pick = un.find((d) => !d.word.anchor) ?? un[0] ?? { word: WORDS[Math.floor(Math.random() * WORDS.length)], isNew: false, done: false };
     sfx.pop();
     setChest({ key, x, y, z, word: pick.word, isNew: pick.isNew });
+  };
+  actions.current.villager = () => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    const result = talkToFriend(eng.inventory());
+    if (result.delivered && result.job) {
+      if (result.took.length) eng.takeBlocks(result.took);
+      if (result.reward) eng.craft([], result.reward);
+      eng.launchFireworks(1);
+      const isNew = ctx.current.today.words.some((d) => d.word.w === result.job!.word && d.isNew && !d.done);
+      handleWordSaid(result.job.word, true, isNew, true);
+      const sHelp = recordHelp();
+      const newly = findNewAchievements(sHelp);
+      if (newly.length) grant(newly, sHelp);
+      else setStats(sHelp);
+      addToast(
+        result.job.thanks,
+        result.reward ? `Gift: ${result.reward[1]} ${BLOCK_NAME[result.reward[0]]}!` : "Your friend is so happy!",
+        "award"
+      );
+    }
+    setFriendJob(currentFriendJob(loadFriendQuest()));
+    setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: result.line }));
+    speak(result.line);
   };
 
   // ---------- engine lifecycle ----------
@@ -231,22 +261,7 @@ export default function App() {
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
-      onVillager: () => {
-        const t = ctx.current.today;
-        const done = t.words.filter((d) => d.done).length;
-        const total = t.words.length;
-        const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
-          "Glowing chests hide word treasure!",
-          "Zombies are scared of the sun. Silly, right?",
-          "Build me a house! I love blocks!",
-          "Find a tree and tell me what it is!",
-        ];
-        const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
-        speak(pick);
-      },
+      onVillager: () => actions.current.villager(),
     });
     engineRef.current = eng;
     eng.init();
@@ -475,6 +490,8 @@ export default function App() {
     if (ctx.current.today.words.filter((d) => d.isNew && d.done).length === 0) {
       addToast("Word Adventure", "Say 5 words today — find them in the world!", "info");
     }
+    const job = currentFriendJob();
+    if (job) addToast("Your friend needs help", job.ask, "info");
   };
 
   const handleNewWorld = () => {
@@ -534,6 +551,8 @@ export default function App() {
 
   const handleReset = () => {
     resetProgress();
+    resetFriendQuest();
+    setFriendJob(currentFriendJob());
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
@@ -562,6 +581,7 @@ export default function App() {
   // ---------- derived ----------
   const hotbar = useMemo(() => hotbarFor(stats.claimed), [stats.claimed]);
   const icons = useMemo(() => hotbar.map((id) => getBlockIcon(id)), [hotbar]);
+  const extraIcon = hud?.extra ? getBlockIcon(hud.extra) : "";
   const news = today.words.filter((d) => d.isNew);
   const wordsDone = news.filter((d) => d.done).length;
   const wordsTotal = news.length;
@@ -578,9 +598,11 @@ export default function App() {
             hud={hud}
             hotbar={hotbar}
             icons={icons}
+            extraIcon={extraIcon}
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
+            friendJob={friendJob}
             touch={touch}
             onSlot={(i) => {
               sfx.click();
@@ -619,7 +641,34 @@ export default function App() {
             </div>
           )}
 
-          {/* first-play onboarding */}
+          {/* non-blocking discovered-word chip — play keeps going */}
+          {foundWord && !discovery && !overlayOpen && (
+            <div className="absolute left-1/2 -translate-x-1/2 bottom-56 pointer-events-auto" style={{ zIndex: 27 }}>
+              <div className="anim-bubble mc-panel px-2.5 py-1.5 flex items-center gap-2" style={{ background: "rgba(16,18,26,0.94)", borderColor: "#6ee7ff" }}>
+                <span className="text-xl leading-none">{foundWord.word.emoji}</span>
+                <button
+                  className="mc-btn mc-btn-green py-1.5 px-2.5 text-[12px]"
+                  onClick={() => {
+                    sfx.pop();
+                    setDiscovery(foundWord);
+                    setFoundWord(null);
+                  }}
+                >
+                  Say “{foundWord.word.w}”?
+                </button>
+                <button
+                  className="mc-btn px-2 py-1.5"
+                  aria-label="Maybe later"
+                  onClick={() => {
+                    sfx.click();
+                    setFoundWord(null);
+                  }}
+                >
+                  <IconX size={12} />
+                </button>
+              </div>
+            </div>
+          )}
           {touch && !hintsDone && !overlayOpen && (
             <OnboardHints
               onDone={() => {
