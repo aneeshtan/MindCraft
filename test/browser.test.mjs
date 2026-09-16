@@ -34,6 +34,7 @@ try {
   await solo.click("Start Adventure");
   await sleep(2500);
   t.ok("solo play starts", (await solo.text()).includes("Day 1"));
+  t.ok("the friend already has a job on the HUD", (await solo.text()).includes("Friend wants"), (await solo.text()).slice(0, 180));
   t.ok("no friends panel in a world of your own", !(await solo.text()).includes("waiting for a friend"));
   t.ok("still no network while playing alone", solo.sockets.length === 0, solo.sockets.join(","));
 

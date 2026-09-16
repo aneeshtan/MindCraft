@@ -123,6 +123,12 @@ export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST]);
 // directly rather than SOLID, since a ladder must never block movement.
 export const CLIMBABLE = new Set<number>([B.LADDER]);
 
+/** Blocks the look-ray should actually hit. Water is skipped so you mine the
+ *  riverbed; flowers used to be skipped too, which made them unpickable. */
+export function isRayTarget(id: number): boolean {
+  return id !== B.AIR && id !== B.WATER;
+}
+
 const T = TILE;
 
 export function tileFor(id: number, face: number): number {
@@ -183,6 +189,18 @@ export function hotbarFor(unlocks: string[]): number[] {
   if (unlocks.includes("crystal")) bar[8] = B.CRYSTAL;
   if (unlocks.includes("diamond")) bar[8] = B.DIAMOND;
   return bar;
+}
+
+/** Items the bag is holding that the hotbar cannot show — flowers, ores, extra drops. */
+export function offHotbarItems(inv: Record<number, number>, hotbar: number[]): { id: number; n: number }[] {
+  const on = new Set(hotbar);
+  const out: { id: number; n: number }[] = [];
+  for (const [k, n] of Object.entries(inv)) {
+    const id = Number(k);
+    if (n > 0 && !on.has(id) && BLOCK_NAME[id]) out.push({ id, n });
+  }
+  out.sort((a, b) => b.n - a.n || a.id - b.id);
+  return out.slice(0, 6);
 }
 
 export interface Recipe {

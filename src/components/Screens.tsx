@@ -103,6 +103,7 @@ interface TitleProps {
 
 const SPLASHES = [
   "Say words, win treasure!",
+  "Help your friend!",
   "Now with bunny buddies!",
   "Zombies hate mornings!",
   "100% homework-free!",
@@ -199,7 +200,7 @@ export function TitleScreen(p: TitleProps) {
           <div className="relative">
             <GrassCubeMascot />
             <span className="absolute -left-16 top-0 mc-panel speech-tail px-2.5 py-1 font-display text-[12px] text-[#7dff8a] pixel-shadow anim-bubble">
-              Hi!
+              Help me!
             </span>
           </div>
         </div>
@@ -412,16 +413,23 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Break, Build, Jump">
           {touch ? (
-            <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
+            <p>Red pickaxe breaks blocks — even flowers. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>Left-click breaks (flowers too!), right-click places or uses, Space jumps, 1-9 picks a block.</p>
           )}
         </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and you
+            will <b className="text-[#6ee7ff]">hear its name</b> — keep playing, then tap <b className="text-[#7dff8a]">Say it?</b>{" "}
+            when you want to say it out loud. Press {touch ? "the book button" : "E"} any time.
+          </p>
+        </Section>
+        <Section title="Your Friend">
+          <p>
+            A kind friend lives in your world. Walk up to them — they will ask for a <b className="text-[#ffd83d]">flower</b>,
+            then some <b className="text-[#ffd83d]">wood</b>, then a <b className="text-[#ffd83d]">ladder</b>. Bring what they
+            asked and they thank you with a prize!
           </p>
         </Section>
         <Section title="Word Chests">

@@ -2,24 +2,45 @@ import type { HudData } from "../game/engine";
 import { BLOCK_NAME } from "../game/blocks";
 import { IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer } from "./icons";
 
+interface ExtraChip {
+  id: number;
+  n: number;
+  icon: string;
+}
+
+interface FriendJobChip {
+  word: string;
+  have: number;
+  need: number;
+}
+
 interface Props {
   hud: HudData | null;
   hotbar: number[];
   icons: string[];
+  extras: ExtraChip[];
+  job: FriendJobChip | null;
   wordsDone: number;
   wordsTotal: number;
   awardsCount: number;
   touch: boolean;
   onSlot: (i: number) => void;
+  onHold: (id: number) => void;
   onWords: () => void;
   onAwards: () => void;
   onCraft: () => void;
   onPause: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({
+  hud, hotbar, icons, extras, job, wordsDone, wordsTotal, awardsCount, touch,
+  onSlot, onHold, onWords, onAwards, onCraft, onPause,
+}: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
+  const jobDone = job !== null && job.have >= job.need;
+  const heldName = BLOCK_NAME[hud.held] ?? BLOCK_NAME[hotbar[hud.slot]];
+  const heldCount = hud.inv[hud.held] ?? hud.inv[hotbar[hud.slot]] ?? 0;
   return (
     <div className="absolute inset-0 pointer-events-none select-none" style={{ zIndex: 20 }}>
       {/* crosshair */}
@@ -63,8 +84,8 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </div>
       </div>
 
-      {/* top-center: daily word quest banner */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 safe-t">
+      {/* top-center: daily word quest + friend job */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 safe-t flex flex-col items-center gap-1">
         <div
           className={`mc-panel px-3.5 py-1.5 flex items-center gap-2 ${questDone ? "" : "anim-hint"}`}
           style={{
@@ -78,6 +99,23 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
           </span>
           {questDone && <span className="text-[10px] font-black text-[#ffd83d] tracking-wider">DONE!</span>}
         </div>
+        {job && (
+          <div
+            className={`mc-panel px-3 py-1 flex items-center gap-1.5 ${jobDone ? "" : "anim-hint"}`}
+            style={{
+              background: jobDone ? "rgba(46,90,26,0.92)" : "rgba(14,14,19,0.92)",
+              borderColor: jobDone ? "#7dff8a" : "#000",
+            }}
+          >
+            <span className="font-display text-[12px] sm:text-[13px] pixel-shadow text-[#ffe9a8]">
+              Friend wants: <b className="text-white">{job.word}</b>
+            </span>
+            <span className={`text-[11px] font-black ${jobDone ? "text-[#7dff8a]" : "text-white/70"}`}>
+              {Math.min(job.have, job.need)}/{job.need}
+            </span>
+            {jobDone && <span className="text-[10px] font-black text-[#7dff8a] tracking-wider">GIVE!</span>}
+          </div>
+        )}
       </div>
 
       {/* top-right: words / craft / awards / pause */}
@@ -103,19 +141,43 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
       </div>
 
       {/* selected block name */}
-      <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">
-        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[hotbar[hud.slot]]}</span>
-        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{hud.inv[hotbar[hud.slot]] ?? 0}</span>
+      <div className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-2 ${extras.length ? "bottom-[156px] sm:bottom-[148px]" : "bottom-[112px] sm:bottom-[104px]"}`}>
+        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{heldName}</span>
+        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{heldCount}</span>
       </div>
+
+      {/* off-hotbar extras (flowers, ores, extra drops) */}
+      {extras.length > 0 && (
+        <div className="absolute bottom-[52px] left-1/2 -translate-x-1/2 safe-b pointer-events-auto">
+          <div className="mc-panel p-1 flex gap-1" style={{ background: "rgba(10,10,14,0.72)" }}>
+            {extras.map((e) => (
+              <button
+                key={e.id}
+                onClick={() => onHold(e.id)}
+                className={`mc-slot ${hud.held === e.id ? "sel" : ""}`}
+                aria-label={BLOCK_NAME[e.id]}
+                style={{ width: touch ? 34 : 40, height: touch ? 34 : 40 }}
+              >
+                <img src={e.icon} alt="" className="w-[80%] h-[80%]" draggable={false} />
+                <span className="absolute bottom-0 right-0.5 text-[10px] font-black text-white pixel-shadow leading-none">
+                  {e.n}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* hotbar with inventory counts */}
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 safe-b pointer-events-auto">
         <div className="mc-panel p-1.5 flex gap-1" style={{ background: "rgba(10,10,14,0.72)" }}>
-          {hotbar.map((id, i) => (
+          {hotbar.map((id, i) => {
+            const holdingExtra = extras.some((e) => e.id === hud.held);
+            return (
             <button
               key={`${id}-${i}`}
               onClick={() => onSlot(i)}
-              className={`mc-slot ${i === hud.slot ? "sel" : ""}`}
+              className={`mc-slot ${i === hud.slot && !holdingExtra ? "sel" : ""}`}
               aria-label={BLOCK_NAME[id]}
               style={{ width: touch ? 38 : 46, height: touch ? 38 : 46 }}
             >
@@ -128,10 +190,10 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
                 <span className="absolute -top-0.5 left-0.5 text-[9px] font-black text-white/80 pixel-shadow">{i < 9 ? i + 1 : 0}</span>
               )}
             </button>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
   );
 }
-

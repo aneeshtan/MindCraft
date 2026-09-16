@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Engine, type HudData, type DeathStats, type FriendInfo } from "./game/engine";
-import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
+import { B, hotbarFor, BLOCK_NAME, offHotbarItems, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
-  resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
+  resetProgress, recordFriendJob, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { currentFriendJob, tryDeliver, countNeed } from "./game/quests";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -21,7 +22,7 @@ import {
   TitleScreen, PauseScreen, DeathScreen, HelpScreen, AwardsScreen, MyWordsScreen, CraftPanel, ParentDashboard,
   Toasts, PortraitOverlay, LimitOverlay, type ToastData,
 } from "./components/Screens";
-import { IconX, IconInstall } from "./components/icons";
+import { IconX, IconInstall, IconMic } from "./components/icons";
 import { isNative } from "./native/platform";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -57,6 +58,8 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => getStats());
   const [today, setToday] = useState<TodaySet>(() => getTodaySet());
   const [discovery, setDiscovery] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
+  const [foundChip, setFoundChip] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
+  const [questRev, setQuestRev] = useState(0);
   const [chest, setChest] = useState<{ key: string; x: number; y: number; z: number; word: VocabWord; isNew: boolean } | null>(null);
   const [limitHit, setLimitHit] = useState(false);
   const [portrait, setPortrait] = useState(false);
@@ -185,7 +188,9 @@ export default function App() {
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      speak(cand.word.w);
+      addToast(cand.word.w, `You found a ${cand.word.w}!`, "info");
+      setFoundChip({ word: cand.word, isNew: cand.isNew });
     }
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
@@ -232,12 +237,43 @@ export default function App() {
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
       onVillager: () => {
+        const eng = engineRef.current;
+        if (!eng) return;
+        const delivered = tryDeliver(eng.inventory());
+        if (delivered) {
+          eng.setInventory(delivered.inv);
+          const s1 = recordFriendJob();
+          const newly = findNewAchievements(s1);
+          if (newly.length) grant(newly, s1);
+          else setStats(s1);
+          const dw = ctx.current.today.words.find((d) => d.word.w === delivered.job.word);
+          handleWordSaid(delivered.job.word, true, dw?.isNew ?? false, true);
+          setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: delivered.job.thanks }));
+          speak(delivered.job.thanks, {
+            onend: () => speak(delivered.job.word),
+          });
+          eng.launchFireworks(delivered.finished ? 3 : 1);
+          addToast(
+            delivered.finished ? "Kind Friend!" : `Got a ${delivered.job.word}!`,
+            delivered.finished ? "You helped your friend with every job!" : delivered.next ? delivered.next.hint : "Nice work!",
+            "award"
+          );
+          setQuestRev((n) => n + 1);
+          return;
+        }
+        const job = currentFriendJob();
+        if (job) {
+          setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: job.ask }));
+          speak(job.ask);
+          addToast("A job!", job.hint, "info");
+          return;
+        }
         const t = ctx.current.today;
         const done = t.words.filter((d) => d.done).length;
         const total = t.words.length;
         const lines = [
           `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
+          "You are a kind friend!",
           "Glowing chests hide word treasure!",
           "Zombies are scared of the sun. Silly, right?",
           "Build me a house! I love blocks!",
@@ -473,7 +509,7 @@ export default function App() {
     refreshToday();
     setHasSave(true);
     if (ctx.current.today.words.filter((d) => d.isNew && d.done).length === 0) {
-      addToast("Word Adventure", "Say 5 words today — find them in the world!", "info");
+      addToast("Your friend is nearby", "They have a job for you — say hi!", "info");
     }
   };
 
@@ -537,6 +573,7 @@ export default function App() {
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
+    setQuestRev((n) => n + 1);
     addToast("Progress reset", "A fresh start for a new word hunter!", "info");
   };
 
@@ -562,6 +599,16 @@ export default function App() {
   // ---------- derived ----------
   const hotbar = useMemo(() => hotbarFor(stats.claimed), [stats.claimed]);
   const icons = useMemo(() => hotbar.map((id) => getBlockIcon(id)), [hotbar]);
+  const extras = useMemo(() => {
+    if (!hud) return [];
+    return offHotbarItems(hud.inv, hotbar).map((e) => ({ ...e, icon: getBlockIcon(e.id) }));
+  }, [hud, hotbar]);
+  const friendJob = useMemo(() => currentFriendJob(), [questRev]);
+  const jobChip = friendJob && hud
+    ? { word: friendJob.word, have: countNeed(hud.inv, friendJob), need: friendJob.count }
+    : friendJob
+      ? { word: friendJob.word, have: 0, need: friendJob.count }
+      : null;
   const news = today.words.filter((d) => d.isNew);
   const wordsDone = news.filter((d) => d.done).length;
   const wordsTotal = news.length;
@@ -578,6 +625,8 @@ export default function App() {
             hud={hud}
             hotbar={hotbar}
             icons={icons}
+            extras={extras}
+            job={jobChip}
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
@@ -585,6 +634,10 @@ export default function App() {
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);
+            }}
+            onHold={(id) => {
+              sfx.click();
+              engineRef.current?.holdExtra(id);
             }}
             onWords={() => actions.current.openLearn()}
             onAwards={() => {
@@ -615,6 +668,36 @@ export default function App() {
                 <div className="mc-panel speech-tail px-3.5 py-2.5 max-w-[240px]" style={{ background: "rgba(16,18,26,0.95)" }}>
                   <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{villagerMsg.text}</p>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* look-at word: hear it while you keep playing; saying it is optional */}
+          {foundChip && !overlayOpen && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-24 sm:top-28 pointer-events-auto" style={{ zIndex: 26 }}>
+              <div className="anim-bubble mc-panel px-3 py-2 flex items-center gap-2" style={{ background: "rgba(16,18,26,0.95)" }}>
+                <span className="text-xl leading-none" aria-hidden>{foundChip.word.emoji}</span>
+                <span className="font-display text-[15px] text-[#6ee7ff] pixel-shadow">{foundChip.word.w}</span>
+                <button
+                  className="mc-btn mc-btn-green py-1.5 px-2.5 text-[13px]"
+                  onClick={() => {
+                    sfx.click();
+                    setDiscovery(foundChip);
+                    setFoundChip(null);
+                  }}
+                >
+                  <IconMic size={14} /> Say it?
+                </button>
+                <button
+                  className="mc-btn px-2 py-1.5"
+                  aria-label="Dismiss"
+                  onClick={() => {
+                    sfx.click();
+                    setFoundChip(null);
+                  }}
+                >
+                  <IconX size={13} />
+                </button>
               </div>
             </div>
           )}
@@ -668,6 +751,7 @@ export default function App() {
               onResult={(ok) => {
                 if (ok) handleWordSaid(discovery.word.w, true, discovery.isNew, true);
                 setDiscovery(null);
+                setFoundChip(null);
               }}
               onClose={() => {
                 sfx.click();

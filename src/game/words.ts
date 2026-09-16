@@ -1,5 +1,6 @@
 // Vocabulary system — fully data-driven. Add words/sentences here, no engine changes needed.
 import { seededShuffle } from "./noise";
+import { FRIEND_JOBS, resetFriendJobs } from "./quests";
 
 export interface VocabWord {
   w: string;
@@ -30,6 +31,7 @@ export const WORDS: VocabWord[] = [
   { w: "cave", emoji: "🕳️", level: 1, anchor: "cave" },
   { w: "box", emoji: "📦", level: 1, anchor: "box" },
   { w: "lamp", emoji: "💡", level: 1, anchor: "lamp" },
+  { w: "ladder", emoji: "🪜", level: 1, anchor: "ladder" },
   { w: "gold", emoji: "🥇", level: 1, anchor: "gold" },
   { w: "friend", emoji: "🧑‍🌾", level: 1, anchor: "friend" },
   // animals
@@ -219,6 +221,7 @@ export const SENTENCES: SentenceDef[] = [
   { s: "I like to play here.", emoji: "🎲" },
   { s: "The tree is very tall.", emoji: "🌳" },
   { s: "I can help my friend.", emoji: "🤝" },
+  { s: "I climb the ladder.", emoji: "🪜" },
   { s: "The sand is warm.", emoji: "🏖️" },
   { s: "I see a green leaf.", emoji: "🍃" },
 ];
@@ -252,6 +255,8 @@ export interface Stats {
   claimed: string[];
   playSec: Record<string, number>;
   settings: Settings;
+  /** how many villager fetch jobs the child has finished */
+  friendJobs: number;
 }
 
 const KEY = "wc_words_v3";
@@ -278,6 +283,7 @@ function defaults(): Stats {
     claimed: [],
     playSec: {},
     settings: { ...DEFAULT_SETTINGS },
+    friendJobs: 0,
   };
 }
 
@@ -310,6 +316,24 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  resetFriendJobs();
+  try {
+    const drop: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith("wc_day_")) drop.push(k);
+    }
+    drop.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* noop */
+  }
+}
+
+export function recordFriendJob(): Stats {
+  const s = loadStats();
+  s.friendJobs = (s.friendJobs ?? 0) + 1;
+  saveStats(s);
+  return s;
 }
 
 export function todayKey(): string {
@@ -498,6 +522,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "great_speaker", name: "Great Speaker", desc: "Say 10 sentences", icon: "mic", reward: "crystal", rewardName: "Crystal Block", check: (s) => s.sentences >= 10 },
   { id: "seven_day", name: "Seven-Day Explorer", desc: "Practice on 7 different days", icon: "sun", reward: "diamond", rewardName: "Diamond Block", check: (s) => s.days.length >= 7 },
   { id: "chest_finder", name: "Treasure Talker", desc: "Open a Word Chest", icon: "chest", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.chests >= 1 },
+  { id: "kind_friend", name: "Kind Friend", desc: "Help your friend finish their jobs", icon: "heart", reward: "lamp", rewardName: "Star Lamp", check: (s) => (s.friendJobs ?? 0) >= FRIEND_JOBS.length },
 ];
 
 export function findNewAchievements(s: Stats): Achievement[] {

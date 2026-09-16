@@ -227,4 +227,5 @@ export const ACH_ICON: Record<string, (p: { size?: number; className?: string })
   trophy: (p) => <IconTrophy {...p} />,
   sun: (p) => <IconSun {...p} />,
   chest: (p) => <IconChest {...p} />,
+  heart: (p) => <IconHeart {...p} />,
 };

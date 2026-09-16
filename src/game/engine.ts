@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, isRayTarget } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -18,6 +18,8 @@ export interface HudData {
   night: number;
   raining: boolean;
   inv: Record<number, number>;
+  /** block id that will be placed: a held extra, or the selected hotbar slot */
+  held: number;
   x: number;
   z: number;
   yaw: number;
@@ -213,6 +215,10 @@ export class Engine {
   private chunkMeshKeys = new Set<string>();
   private sceneChunks = new Map<string, import("./world").ChunkMeshes>();
   private villagerCd = 6;
+  /** off-hotbar item currently in the hand, or null to use the hotbar slot */
+  private held: number | null = null;
+  /** block types whose English name we already spoke this session */
+  private named = new Set<number>();
 
   // session stats
   private blocksMined = 0;
@@ -363,9 +369,12 @@ export class Engine {
     if (Object.keys(this.inv).length === 0) {
       // Slot 0 is Grass, so it must be stocked — otherwise the very first
       // "place" tap only ever answers "No Grass left".
+      // No free wood: chopping a tree is the friend's second job, and the
+      // first "I got it myself" moment. Grass is stocked so the first place
+      // tap never answers "No Grass left".
       this.inv = {
         [B.GRASS]: 20, [B.DIRT]: 20, [B.STONE]: 16, [B.SAND]: 12,
-        [B.LOG]: 8, [B.PLANK]: 12, [B.LEAVES]: 8, [B.GLASS]: 6, [B.BRICK]: 6,
+        [B.PLANK]: 8, [B.LEAVES]: 8, [B.GLASS]: 4, [B.BRICK]: 4,
       };
     }
   }
@@ -413,6 +422,33 @@ export class Engine {
 
   selectSlot(i: number): void {
     this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+    this.held = null;
+    this.hudT = 1;
+  }
+
+  /** Put an off-hotbar drop in the hand so it can be placed. Tap again to put it back. */
+  holdExtra(id: number | null): void {
+    if (id === null || (this.inv[id] ?? 0) <= 0 || this.held === id) {
+      this.held = null;
+      this.hudT = 1;
+      return;
+    }
+    this.held = id;
+    this.hudT = 1;
+  }
+
+  placeId(): number {
+    return this.held ?? this.hotbar[this.slot];
+  }
+
+  setInventory(next: Record<number, number>): void {
+    this.inv = { ...next };
+    if (this.held !== null && (this.inv[this.held] ?? 0) <= 0) this.held = null;
+    this.hudT = 1;
+  }
+
+  inventory(): Record<number, number> {
+    return { ...this.inv };
   }
 
   addLook(dx: number, dy: number): void {
@@ -490,8 +526,15 @@ export class Engine {
     }
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
     this.cb.onLocalBlock?.(hit.x, hit.y, hit.z, B.AIR);
-    this.inv[id] = (this.inv[id] ?? 0) + 1;
+    const before = this.inv[id] ?? 0;
+    this.inv[id] = before + 1;
     this.blocksMined++;
+    if (before === 0 && !this.named.has(id)) {
+      this.named.add(id);
+      const name = BLOCK_NAME[id];
+      if (name) speak(name);
+    }
+    this.hudT = 1;
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
     // attacking a mob with the same gesture
@@ -507,7 +550,8 @@ export class Engine {
       if (d.normalize().dot(look) > 0.55) {
         if (m.kind === "villager") {
           sfx.pop();
-          this.villagerCd = 0.5;
+          this.villagerCd = 10;
+          this.cb.onVillager?.();
           return;
         }
         m.hp -= 1;
@@ -565,7 +609,7 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.placeId();
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
       this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
@@ -575,6 +619,7 @@ export class Engine {
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    if ((this.inv[id] ?? 0) <= 0 && this.held === id) this.held = null;
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -593,7 +638,14 @@ export class Engine {
   craft(needs: [number, number][], gives: [number, number]): boolean {
     for (const [id, n] of needs) if ((this.inv[id] ?? 0) < n) return false;
     for (const [id, n] of needs) this.inv[id] = (this.inv[id] ?? 0) - n;
-    this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
+    const outId = gives[0];
+    const before = this.inv[outId] ?? 0;
+    this.inv[outId] = before + gives[1];
+    if (before === 0 && !this.named.has(outId)) {
+      this.named.add(outId);
+      const name = BLOCK_NAME[outId];
+      if (name) speak(name);
+    }
     sfx.ding();
     this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
     return true;
@@ -778,7 +830,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (isRayTarget(id)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1301,6 +1353,7 @@ export class Engine {
             if (id === B.LEAVES) found.add("leaf");
           } else if (id === B.WATER) found.add("water");
           else if (id === B.FLOWER_R || id === B.FLOWER_Y) found.add("flower");
+          else if (id === B.LADDER) found.add("ladder");
           else if (id === B.STONE || id === B.COBBLE) found.add("rock");
           else if (id === B.SAND) found.add("sand");
           else if (id === B.GRASS) found.add("grass");
@@ -1626,6 +1679,7 @@ export class Engine {
         night: nightT,
         raining: this.raining,
         inv: { ...this.inv },
+        held: this.placeId(),
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
