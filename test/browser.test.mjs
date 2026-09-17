@@ -36,6 +36,11 @@ try {
   t.ok("solo play starts", (await solo.text()).includes("Day 1"));
   t.ok("no friends panel in a world of your own", !(await solo.text()).includes("waiting for a friend"));
   t.ok("still no network while playing alone", solo.sockets.length === 0, solo.sockets.join(","));
+  t.ok(
+    "finding a word nearby does not pause the world with a quiz",
+    !(await solo.text()).includes("Which picture is it?"),
+    "a picture-match card would mean discovery still hijacks play"
+  );
 
   await solo.clickLabel("Pause");
   await sleep(900);
