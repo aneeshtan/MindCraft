@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME } from "./blocks";
+import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, rayHits } from "./blocks";
 import { createMob, type MobKind, type MobParts } from "./mobs";
 import { createAvatar, type Avatar } from "./avatar";
 import {
@@ -21,6 +21,8 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  /** block currently under the crosshair, 0 if none */
+  lookId: number;
 }
 
 export interface DeathStats {
@@ -44,6 +46,8 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  /** Fired after a block is successfully picked up, so the HUD can name it. */
+  onPicked?: (id: number) => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -494,6 +498,7 @@ export class Engine {
     this.blocksMined++;
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
+    this.cb.onPicked?.(id);
     // attacking a mob with the same gesture
     this.pokeMobs();
   }
@@ -507,7 +512,8 @@ export class Engine {
       if (d.normalize().dot(look) > 0.55) {
         if (m.kind === "villager") {
           sfx.pop();
-          this.villagerCd = 0.5;
+          this.villagerCd = 6;
+          this.cb.onVillager?.();
           return;
         }
         m.hp -= 1;
@@ -520,6 +526,20 @@ export class Engine {
     }
   }
 
+  private villagerInReach(): boolean {
+    for (const m of this.mobs) {
+      if (m.kind !== "villager") continue;
+      const d = m.group.position.clone().sub(this.pos).setY(0);
+      const dist = d.length();
+      if (dist > 3.2) continue;
+      if (dist < 1.8) return true;
+      const look = this.lookDir().clone().setY(0);
+      if (look.lengthSq() < 0.0001) return true;
+      if (d.normalize().dot(look.normalize()) > 0.4) return true;
+    }
+    return false;
+  }
+
   useAction(): void {
     if (this.dead || this.paused) return;
     const hit = this.raycast(6);
@@ -530,6 +550,12 @@ export class Engine {
         if (!this.world.opened.has(key)) this.cb.onChest(key, hit.x, hit.y, hit.z);
         return;
       }
+    }
+    if (this.villagerInReach()) {
+      sfx.pop();
+      this.villagerCd = 6;
+      this.cb.onVillager?.();
+      return;
     }
     // pet the bunny
     if (this.pet) {
@@ -545,7 +571,7 @@ export class Engine {
 
   placeBlock(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "place");
     if (!hit || !hit.n) {
       this.cb.onToast("Nothing to build on!", "Aim at a block, then try again.", "info");
       sfx.click();
@@ -596,7 +622,35 @@ export class Engine {
     this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
     sfx.ding();
     this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
+    this.hudT = 1;
     return true;
+  }
+
+  inventory(): Record<number, number> {
+    return { ...this.inv };
+  }
+
+  takeAny(ids: number[], n: number): boolean {
+    let left = n;
+    const have = ids.reduce((s, id) => s + (this.inv[id] ?? 0), 0);
+    if (have < n) return false;
+    for (const id of ids) {
+      const got = this.inv[id] ?? 0;
+      const take = Math.min(got, left);
+      if (!take) continue;
+      this.inv[id] = got - take;
+      if (this.inv[id] <= 0) delete this.inv[id];
+      left -= take;
+      if (left <= 0) break;
+    }
+    this.hudT = 1;
+    return true;
+  }
+
+  giveItem(id: number, n: number): void {
+    if (n <= 0) return;
+    this.inv[id] = (this.inv[id] ?? 0) + n;
+    this.hudT = 1;
   }
 
   sparkleAt(x: number, y: number, z: number): void {
@@ -759,7 +813,7 @@ export class Engine {
     );
   }
 
-  private raycast(maxDist: number): { x: number; y: number; z: number; n: [number, number, number] } | null {
+  private raycast(maxDist: number, mode: "break" | "place" = "break"): { x: number; y: number; z: number; n: [number, number, number] } | null {
     const o = this.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
     const d = this.lookDir();
     let x = Math.floor(o.x);
@@ -778,7 +832,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (rayHits(id, mode)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1026,7 +1080,7 @@ export class Engine {
         }
         this.villagerCd -= dt;
         if (dd < 4.5 && this.villagerCd <= 0) {
-          this.villagerCd = 18;
+          this.villagerCd = 14;
           this.cb.onVillager?.();
         }
       } else if (m.kind === "bunny") {
@@ -1301,6 +1355,7 @@ export class Engine {
             if (id === B.LEAVES) found.add("leaf");
           } else if (id === B.WATER) found.add("water");
           else if (id === B.FLOWER_R || id === B.FLOWER_Y) found.add("flower");
+          else if (id === B.LADDER) found.add("ladder");
           else if (id === B.STONE || id === B.COBBLE) found.add("rock");
           else if (id === B.SAND) found.add("sand");
           else if (id === B.GRASS) found.add("grass");
@@ -1617,6 +1672,8 @@ export class Engine {
       const hour = Math.floor((6 + this.dayFrac * 24) % 24);
       const phase: HudData["phase"] =
         elev < -0.02 ? "night" : elev > 0.3 ? "day" : this.prevElev > elev ? "sunset" : "morning";
+      const look = this.raycast(16);
+      const lookId = look ? this.world.getBlockGen(look.x, look.y, look.z) : 0;
       this.cb.onHud({
         hearts: this.hearts,
         day: this.day,
@@ -1629,6 +1686,7 @@ export class Engine {
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
+        lookId,
       });
     }
 

@@ -424,6 +424,13 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
             {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
+        <Section title="Your Friend">
+          <p>
+            A blocky friend lives in your world. Walk up to them and they will ask for something — a{" "}
+            <b className="text-[#ffd83d]">flower</b>, <b className="text-[#ffd83d]">wood</b>, then a{" "}
+            <b className="text-[#ffd83d]">ladder</b> you craft. Bring it back to hear the word and win a gift!
+          </p>
+        </Section>
         <Section title="Word Chests">
           <p>Golden glowing chests hide in the world and in villages. Open one, say the word, and win building treasure!</p>
         </Section>

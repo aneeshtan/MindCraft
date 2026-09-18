@@ -10,6 +10,7 @@ interface Props {
   wordsTotal: number;
   awardsCount: number;
   touch: boolean;
+  job: { word: string; emoji: string; have: number; need: number } | null;
   onSlot: (i: number) => void;
   onWords: () => void;
   onAwards: () => void;
@@ -17,7 +18,7 @@ interface Props {
   onPause: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, job, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
   return (
@@ -63,8 +64,8 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </div>
       </div>
 
-      {/* top-center: daily word quest banner */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 safe-t">
+      {/* top-center: daily word quest + friend job */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 safe-t flex flex-col items-center gap-1">
         <div
           className={`mc-panel px-3.5 py-1.5 flex items-center gap-2 ${questDone ? "" : "anim-hint"}`}
           style={{
@@ -78,6 +79,23 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
           </span>
           {questDone && <span className="text-[10px] font-black text-[#ffd83d] tracking-wider">DONE!</span>}
         </div>
+        {job && (
+          <div
+            className="mc-panel px-3 py-1 flex items-center gap-1.5"
+            style={{
+              background: job.have >= job.need ? "rgba(46,90,26,0.92)" : "rgba(14,14,19,0.92)",
+              borderColor: job.have >= job.need ? "#7dff8a" : "#000",
+            }}
+          >
+            <IconHeart size={14} />
+            <span className="font-display text-[12px] sm:text-[13px] pixel-shadow">
+              Friend wants {job.emoji} {job.word}{" "}
+              <span className={job.have >= job.need ? "text-[#7dff8a]" : "text-[#ffe9a8]"}>
+                {Math.min(job.have, job.need)}/{job.need}
+              </span>
+            </span>
+          </div>
+        )}
       </div>
 
       {/* top-right: words / craft / awards / pause */}
@@ -101,6 +119,15 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
           <IconPause size={16} />
         </button>
       </div>
+
+      {/* look-at name — English word for whatever is under the crosshair */}
+      {hud.lookId > 0 && BLOCK_NAME[hud.lookId] && (
+        <div className="absolute left-1/2 top-[52%] -translate-x-1/2">
+          <span className="mc-panel px-2.5 py-0.5 font-display text-[12px] sm:text-sm text-white pixel-shadow" style={{ background: "rgba(10,10,14,0.78)" }}>
+            {BLOCK_NAME[hud.lookId]}
+          </span>
+        </div>
+      )}
 
       {/* selected block name */}
       <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">

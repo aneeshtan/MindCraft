@@ -31,6 +31,13 @@ try {
   t.ok("a first-time player reaches the title screen", (await solo.text()).includes("Start Adventure"));
   t.ok("nothing touches the network before you ask for friends", solo.sockets.length === 0, solo.sockets.join(","));
 
+  await solo.click("How to Play");
+  await sleep(500);
+  const help = await solo.text();
+  t.ok("help teaches friend fetch jobs", help.includes("blocky friend") && help.toLowerCase().includes("flower"), help.slice(0, 180));
+  await solo.clickLabel("Close");
+  await sleep(400);
+
   await solo.click("Start Adventure");
   await sleep(2500);
   t.ok("solo play starts", (await solo.text()).includes("Day 1"));

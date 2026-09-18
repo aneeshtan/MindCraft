@@ -119,6 +119,17 @@ export const SOLID: Record<number, boolean> = {
 export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
 export const TRANSPARENT = new Set<number>([B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y, B.LADDER]);
 export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST]);
+// Flowers are walk-through decorations you can still pick (break ray hits them).
+// Place rays keep going so building against the ground behind a flower still works.
+export const PICKABLE = new Set<number>([B.FLOWER_R, B.FLOWER_Y]);
+
+/** Whether a DDA step should stop on this block. */
+export function rayHits(id: number, mode: "break" | "place"): boolean {
+  if (id === B.AIR || id === B.WATER) return false;
+  if (mode === "place" && PICKABLE.has(id)) return false;
+  return true;
+}
+
 // Non-solid but still climbable — the player's own physics checks this set
 // directly rather than SOLID, since a ladder must never block movement.
 export const CLIMBABLE = new Set<number>([B.LADDER]);

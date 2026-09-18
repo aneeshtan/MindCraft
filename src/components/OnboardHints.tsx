@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { sfx } from "../game/audio";
-import { IconArrowUp, IconRotate, IconStar } from "./icons";
+import { IconArrowUp, IconRotate, IconStar, IconHeart } from "./icons";
 
 const STEPS = [
   {
@@ -20,6 +20,12 @@ const STEPS = [
     color: "#ffd83d",
     title: "Say words!",
     text: "Tap the green book and say today's words to win treasure",
+  },
+  {
+    Icon: IconHeart,
+    color: "#ffb37a",
+    title: "Help a friend",
+    text: "Walk to the blocky friend. Bring a flower, wood, or a ladder!",
   },
 ];
 

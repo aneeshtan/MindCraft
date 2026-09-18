@@ -4,9 +4,10 @@ import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
-  getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
+  getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened, addJobDone,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { applyTalk, loadJobs, saveJobs, resetJobs, jobById, countHave, spokenNameForBlock } from "./game/jobs";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -63,6 +64,9 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [jobs, setJobs] = useState(() => loadJobs());
+  const [jobSay, setJobSay] = useState<VocabWord | null>(null);
+  const heardPick = useRef(new Set<number>());
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -93,9 +97,15 @@ export default function App() {
 
   useEffect(() => {
     if (!villagerMsg) return;
-    const id = window.setTimeout(() => setVillagerMsg(null), 5200);
+    const id = window.setTimeout(() => setVillagerMsg(null), 6400);
     return () => window.clearTimeout(id);
   }, [villagerMsg]);
+
+  useEffect(() => {
+    if (!jobSay) return;
+    const id = window.setTimeout(() => setJobSay(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [jobSay]);
 
   const toastId = useRef(1);
   const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
@@ -169,6 +179,8 @@ export default function App() {
     openPause: () => undefined as void,
     anchor: (_a: string) => undefined as void,
     chest: (_k: string, _x: number, _y: number, _z: number) => undefined as void,
+    villager: () => undefined as void,
+    picked: (_id: number) => undefined as void,
   });
   actions.current.openLearn = () => {
     initAudio();
@@ -195,6 +207,44 @@ export default function App() {
     const pick = un.find((d) => !d.word.anchor) ?? un[0] ?? { word: WORDS[Math.floor(Math.random() * WORDS.length)], isNew: false, done: false };
     sfx.pop();
     setChest({ key, x, y, z, word: pick.word, isNew: pick.isNew });
+  };
+  actions.current.villager = () => {
+    const c = ctx.current;
+    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.paused || c.limitHit) return;
+    const eng = engineRef.current;
+    const inv = eng?.inventory() ?? {};
+    const result = applyTalk(jobs, inv, getStats().learned, Math.floor(Date.now() / 60000));
+    setJobs(result.progress);
+    saveJobs(result.progress);
+    setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: result.line }));
+    speak(result.line);
+    if (result.kind === "complete" && result.job && eng) {
+      eng.takeAny(result.job.wants, result.job.count);
+      eng.giveItem(result.job.gift[0], result.job.gift[1]);
+      const p = eng.worldPos();
+      eng.sparkleAt(p.x, p.y + 1.6, p.z);
+      eng.launchFireworks(1);
+      const s1 = addJobDone();
+      const newly = findNewAchievements(s1);
+      if (newly.length) grant(newly, s1);
+      else setStats(s1);
+      addToast(result.job.word, `You brought a ${result.job.word}!`, "award");
+      const vw = WORDS.find((w) => w.w === result.job!.word);
+      if (vw) setJobSay(vw);
+    }
+  };
+  actions.current.picked = (id: number) => {
+    const job = jobById(jobs.active);
+    if (job && job.wants.includes(id)) {
+      addToast(job.word, `Take the ${job.word} to your friend!`, "info");
+      speak(job.word);
+      return;
+    }
+    const word = spokenNameForBlock(id);
+    if (word && !heardPick.current.has(id)) {
+      heardPick.current.add(id);
+      speak(word);
+    }
   };
 
   // ---------- engine lifecycle ----------
@@ -231,22 +281,8 @@ export default function App() {
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
-      onVillager: () => {
-        const t = ctx.current.today;
-        const done = t.words.filter((d) => d.done).length;
-        const total = t.words.length;
-        const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
-          "Glowing chests hide word treasure!",
-          "Zombies are scared of the sun. Silly, right?",
-          "Build me a house! I love blocks!",
-          "Find a tree and tell me what it is!",
-        ];
-        const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
-        speak(pick);
-      },
+      onVillager: () => actions.current.villager(),
+      onPicked: (id) => actions.current.picked(id),
     });
     engineRef.current = eng;
     eng.init();
@@ -534,6 +570,10 @@ export default function App() {
 
   const handleReset = () => {
     resetProgress();
+    resetJobs();
+    setJobs(loadJobs());
+    setJobSay(null);
+    heardPick.current.clear();
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
@@ -582,6 +622,11 @@ export default function App() {
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
             touch={touch}
+            job={(() => {
+              const j = jobById(jobs.active);
+              if (!j) return null;
+              return { word: j.word, emoji: j.emoji, have: countHave(hud?.inv ?? {}, j.wants), need: j.count };
+            })()}
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);
@@ -603,8 +648,8 @@ export default function App() {
 
           {/* villager friend speech bubble */}
           {villagerMsg && !overlayOpen && (
-            <div key={villagerMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 pointer-events-none" style={{ zIndex: 26 }}>
-              <div className="anim-bubble flex items-end gap-2">
+            <div key={villagerMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 flex flex-col items-center gap-2" style={{ zIndex: 26 }}>
+              <div className="anim-bubble flex items-end gap-2 pointer-events-none">
                 {/* blocky villager face */}
                 <div className="w-12 h-12 shrink-0 border-2 border-black relative" style={{ background: "#d8a878" }}>
                   <span className="absolute left-1.5 top-3 w-2 h-2.5 bg-[#2b4a8a]" />
@@ -616,6 +661,18 @@ export default function App() {
                   <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{villagerMsg.text}</p>
                 </div>
               </div>
+              {jobSay && (
+                <button
+                  className="mc-btn mc-btn-green px-3 py-2 text-sm pointer-events-auto"
+                  onClick={() => {
+                    const todayWord = today.words.find((d) => d.word.w === jobSay.w);
+                    setDiscovery({ word: jobSay, isNew: todayWord?.isNew ?? false });
+                    setJobSay(null);
+                  }}
+                >
+                  Say “{jobSay.w}”!
+                </button>
+              )}
             </div>
           )}
 
