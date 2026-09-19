@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { sfx } from "../game/audio";
-import { IconArrowUp, IconRotate, IconStar } from "./icons";
+import { IconArrowUp, IconRotate, IconStar, IconFriends } from "./icons";
 
 const STEPS = [
   {
@@ -13,13 +13,19 @@ const STEPS = [
     Icon: IconRotate,
     color: "#7dff8a",
     title: "Look",
-    text: "Drag anywhere to look around",
+    text: "Drag anywhere to look around. The English name pops up!",
+  },
+  {
+    Icon: IconFriends,
+    color: "#ffe9a8",
+    title: "Help a friend",
+    text: "The village friend asks for a flower, wood, then a ladder. Bring it!",
   },
   {
     Icon: IconStar,
     color: "#ffd83d",
     title: "Say words!",
-    text: "Tap the green book and say today's words to win treasure",
+    text: "Look at something, then tap SAY IT — or tap the green book",
   },
 ];
 

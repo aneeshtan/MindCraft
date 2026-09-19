@@ -39,6 +39,13 @@ try {
 
   await solo.clickLabel("Pause");
   await sleep(900);
+  await solo.click("How to Play");
+  await sleep(600);
+  const helpText = await solo.text();
+  t.ok("help teaches look-at English names", helpText.includes("SAY IT") && helpText.includes("sheep"));
+  t.ok("help teaches helping the village friend", helpText.includes("Help a Friend") && helpText.includes("flower"));
+  await solo.clickLabel("Close");
+  await sleep(400);
   const savedSolo = await solo.evaluate(`localStorage.getItem('wc_world_v2')`);
   t.ok("the solo world is saved on the device", !!savedSolo && savedSolo.length > 20);
 

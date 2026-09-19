@@ -4,9 +4,10 @@ import { B, hotbarFor, BLOCK_NAME, type Recipe } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
 import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
 import {
-  getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
+  getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened, addJobDone,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { applyTalk, loadJobs, saveJobs, resetJobs, jobById, countHave } from "./game/jobs";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -57,12 +58,17 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => getStats());
   const [today, setToday] = useState<TodaySet>(() => getTodaySet());
   const [discovery, setDiscovery] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
+  const [foundHint, setFoundHint] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
   const [chest, setChest] = useState<{ key: string; x: number; y: number; z: number; word: VocabWord; isNew: boolean } | null>(null);
   const [limitHit, setLimitHit] = useState(false);
   const [portrait, setPortrait] = useState(false);
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [jobs, setJobs] = useState(() => loadJobs());
+  const [jobSay, setJobSay] = useState<VocabWord | null>(null);
+  const jobsRef = useRef(jobs);
+  jobsRef.current = jobs;
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -93,13 +99,25 @@ export default function App() {
 
   useEffect(() => {
     if (!villagerMsg) return;
-    const id = window.setTimeout(() => setVillagerMsg(null), 5200);
+    const id = window.setTimeout(() => setVillagerMsg(null), 6400);
     return () => window.clearTimeout(id);
   }, [villagerMsg]);
 
+  useEffect(() => {
+    if (!jobSay) return;
+    const id = window.setTimeout(() => setJobSay(null), 10000);
+    return () => window.clearTimeout(id);
+  }, [jobSay]);
+
+  useEffect(() => {
+    if (!foundHint) return;
+    const id = window.setTimeout(() => setFoundHint(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [foundHint]);
+
   const toastId = useRef(1);
-  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
-  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today };
+  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today, look: hud?.look ?? null });
+  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today, look: hud?.look ?? null };
 
   const addToast = useCallback((title: string, desc: string, kind: ToastData["kind"]) => {
     const id = toastId.current++;
@@ -168,7 +186,10 @@ export default function App() {
     openLearn: () => undefined as void,
     openPause: () => undefined as void,
     anchor: (_a: string) => undefined as void,
+    lookSay: () => undefined as void,
     chest: (_k: string, _x: number, _y: number, _z: number) => undefined as void,
+    villager: () => undefined as void,
+    picked: (_id: number) => undefined as void,
   });
   actions.current.openLearn = () => {
     initAudio();
@@ -185,8 +206,29 @@ export default function App() {
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      speak(cand.word.w);
+      addToast(cand.isNew ? "New word nearby!" : "You found a word!", `${cand.word.emoji} ${cand.word.w} — look at it, then say it!`, "info");
+      setFoundHint({ word: cand.word, isNew: cand.isNew });
     }
+  };
+  actions.current.lookSay = () => {
+    const c = ctx.current;
+    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
+    const look = c.look;
+    const fromToday = look
+      ? c.today.words.find((d) => !d.done && (d.word.anchor === look.anchor || d.word.w === look.speak))
+      : foundHint
+        ? c.today.words.find((d) => d.word.w === foundHint.word.w)
+        : undefined;
+    const vw =
+      fromToday?.word ??
+      foundHint?.word ??
+      (look ? WORDS.find((w) => w.w === look.speak || w.anchor === look.anchor) : undefined) ??
+      (look ? { w: look.speak, emoji: look.emoji, level: 1 as const, anchor: look.anchor } : null);
+    if (!vw) return;
+    sfx.pop();
+    setDiscovery({ word: vw, isNew: fromToday?.isNew ?? foundHint?.isNew ?? false });
+    setFoundHint(null);
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
     const c = ctx.current;
@@ -195,6 +237,39 @@ export default function App() {
     const pick = un.find((d) => !d.word.anchor) ?? un[0] ?? { word: WORDS[Math.floor(Math.random() * WORDS.length)], isNew: false, done: false };
     sfx.pop();
     setChest({ key, x, y, z, word: pick.word, isNew: pick.isNew });
+  };
+  actions.current.villager = () => {
+    const c = ctx.current;
+    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.paused || c.limitHit) return;
+    const eng = engineRef.current;
+    const inv = eng?.inventory() ?? {};
+    const dailyWanted = c.today.words.filter((d) => !d.done).map((d) => d.word.w);
+    const result = applyTalk(jobsRef.current, inv, getStats().learned, Math.floor(Date.now() / 60000), dailyWanted);
+    setJobs(result.progress);
+    saveJobs(result.progress);
+    setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: result.line }));
+    speak(result.line);
+    if (result.kind === "complete" && result.job && eng) {
+      eng.takeAny(result.job.wants, result.job.count);
+      eng.giveItem(result.job.gift[0], result.job.gift[1]);
+      const p = eng.worldPos();
+      eng.sparkleAt(p.x, p.y + 1.6, p.z);
+      eng.launchFireworks(1);
+      const s1 = addJobDone();
+      const newly = findNewAchievements(s1);
+      if (newly.length) grant(newly, s1);
+      else setStats(s1);
+      addToast(result.job.word, `You brought a ${result.job.word}!`, "award");
+      const vw = WORDS.find((w) => w.w === result.job!.word);
+      if (vw) setJobSay(vw);
+    }
+  };
+  actions.current.picked = (id: number) => {
+    const job = jobById(jobsRef.current.active);
+    if (job && job.wants.includes(id)) {
+      addToast(job.word, `Take the ${job.word} to your friend!`, "info");
+      return;
+    }
   };
 
   // ---------- engine lifecycle ----------
@@ -225,28 +300,15 @@ export default function App() {
         if (c.screen === "game" && !c.dead) actions.current.openPause();
       },
       onAnchor: (a) => actions.current.anchor(a),
+      onLookSay: () => actions.current.lookSay(),
       onChest: (k, x, y, z) => actions.current.chest(k, x, y, z),
       onLimitReached: () => setLimitHit(true),
       onSunset: () => addToast("The sun is setting", "Silly zombies wake up soon — build a cozy house!", "warn"),
       onLocalBlock: (x, y, z, id) => netRef.current?.sendBlock(x, y, z, id),
       onLocalChest: (x, y, z) => netRef.current?.sendChest(x, y, z),
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
-      onVillager: () => {
-        const t = ctx.current.today;
-        const done = t.words.filter((d) => d.done).length;
-        const total = t.words.length;
-        const lines = [
-          `Hi! You said ${done} of ${total} words today!`,
-          "Say a word and I'll make fireworks!",
-          "Glowing chests hide word treasure!",
-          "Zombies are scared of the sun. Silly, right?",
-          "Build me a house! I love blocks!",
-          "Find a tree and tell me what it is!",
-        ];
-        const pick = lines[(done + Math.floor(Date.now() / 60000)) % lines.length];
-        setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
-        speak(pick);
-      },
+      onVillager: () => actions.current.villager(),
+      onPicked: (id) => actions.current.picked(id),
     });
     engineRef.current = eng;
     eng.init();
@@ -534,6 +596,10 @@ export default function App() {
 
   const handleReset = () => {
     resetProgress();
+    resetJobs();
+    setJobs(loadJobs());
+    setJobSay(null);
+    setFoundHint(null);
     setStats(getStats());
     refreshToday();
     engineRef.current?.applyUnlocks([]);
@@ -582,10 +648,20 @@ export default function App() {
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
             touch={touch}
+            job={(() => {
+              const j = jobById(jobs.active);
+              if (!j) return null;
+              return { word: j.word, emoji: j.emoji, have: countHave(hud?.inv ?? {}, j.wants), need: j.count };
+            })()}
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);
             }}
+            onExtra={(id) => {
+              sfx.click();
+              engineRef.current?.selectExtra(id);
+            }}
+            onLookSay={() => actions.current.lookSay()}
             onWords={() => actions.current.openLearn()}
             onAwards={() => {
               sfx.click();
@@ -603,8 +679,8 @@ export default function App() {
 
           {/* villager friend speech bubble */}
           {villagerMsg && !overlayOpen && (
-            <div key={villagerMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 pointer-events-none" style={{ zIndex: 26 }}>
-              <div className="anim-bubble flex items-end gap-2">
+            <div key={villagerMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 flex flex-col items-center gap-2" style={{ zIndex: 26 }}>
+              <div className="anim-bubble flex items-end gap-2 pointer-events-none">
                 {/* blocky villager face */}
                 <div className="w-12 h-12 shrink-0 border-2 border-black relative" style={{ background: "#d8a878" }}>
                   <span className="absolute left-1.5 top-3 w-2 h-2.5 bg-[#2b4a8a]" />
@@ -615,6 +691,42 @@ export default function App() {
                 <div className="mc-panel speech-tail px-3.5 py-2.5 max-w-[240px]" style={{ background: "rgba(16,18,26,0.95)" }}>
                   <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{villagerMsg.text}</p>
                 </div>
+              </div>
+              {jobSay && (
+                <button
+                  className="mc-btn mc-btn-green px-3 py-2 text-sm pointer-events-auto"
+                  onClick={() => {
+                    const todayWord = today.words.find((d) => d.word.w === jobSay.w);
+                    setDiscovery({ word: jobSay, isNew: todayWord?.isNew ?? false });
+                    setJobSay(null);
+                  }}
+                >
+                  Say “{jobSay.w}”!
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* nearby-word hint — does not pause the world */}
+          {foundHint && !discovery && !overlayOpen && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-16 pointer-events-auto" style={{ zIndex: 26 }}>
+              <div className="mc-panel px-3 py-2 flex items-center gap-2 anim-pop" style={{ borderColor: "#ffd83d", background: "rgba(16,18,26,0.94)" }}>
+                <span className="text-2xl leading-none">{foundHint.word.emoji}</span>
+                <div className="min-w-0">
+                  <p className="font-display text-[13px] text-[#ffd83d] pixel-shadow uppercase">{foundHint.word.w}</p>
+                  <p className="text-[10px] font-bold text-white/70">Look at it, then say it!</p>
+                </div>
+                <button
+                  className="mc-btn mc-btn-green px-2.5 py-1.5 text-[11px] shrink-0"
+                  onClick={() => {
+                    sfx.pop();
+                    const h = foundHint;
+                    setDiscovery({ word: h.word, isNew: h.isNew });
+                    setFoundHint(null);
+                  }}
+                >
+                  Say it
+                </button>
               </div>
             </div>
           )}
