@@ -1,6 +1,7 @@
 import type { HudData } from "../game/engine";
 import { BLOCK_NAME } from "../game/blocks";
-import { IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer } from "./icons";
+import { getBlockIcon } from "../game/textures";
+import { IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer, IconMic } from "./icons";
 
 interface Props {
   hud: HudData | null;
@@ -11,15 +12,19 @@ interface Props {
   awardsCount: number;
   touch: boolean;
   onSlot: (i: number) => void;
+  onExtra: (id: number) => void;
+  onLookSay: () => void;
   onWords: () => void;
   onAwards: () => void;
   onCraft: () => void;
   onPause: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onExtra, onLookSay, onWords, onAwards, onCraft, onPause }: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
+  const heldId = hud.heldExtra ?? hotbar[hud.slot];
+  const extraSize = touch ? 44 : 36;
   return (
     <div className="absolute inset-0 pointer-events-none select-none" style={{ zIndex: 20 }}>
       {/* crosshair */}
@@ -29,6 +34,30 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
             <div className="absolute left-1/2 top-0 h-full w-[2.5px] -translate-x-1/2 bg-white" />
             <div className="absolute top-1/2 left-0 w-full h-[2.5px] -translate-y-1/2 bg-white" />
           </div>
+        </div>
+      )}
+
+      {/* look-at English name — reading practice without pausing the world */}
+      {hud.look && (
+        <div className="absolute left-1/2 -translate-x-1/2 pointer-events-auto" style={{ top: "54%" }}>
+          <button
+            type="button"
+            onClick={onLookSay}
+            className="mc-panel px-3 py-2 flex items-center gap-2 min-h-11"
+            style={{
+              background: hud.look.today ? "rgba(46,90,26,0.94)" : "rgba(14,14,19,0.88)",
+              borderColor: hud.look.today ? "#ffd83d" : "#000",
+            }}
+            aria-label={hud.look.today ? `Say ${hud.look.word}` : hud.look.word}
+          >
+            <span className="text-lg leading-none" aria-hidden="true">{hud.look.emoji}</span>
+            <span className={`font-display text-[15px] sm:text-base pixel-shadow ${hud.look.today ? "anim-hint" : ""}`}>{hud.look.word}</span>
+            {hud.look.today && (
+              <span className="flex items-center gap-1 text-[10px] font-black text-[#ffd83d] tracking-wider">
+                <IconMic size={12} /> SAY IT
+              </span>
+            )}
+          </button>
         </div>
       )}
 
@@ -102,10 +131,30 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </button>
       </div>
 
-      {/* selected block name */}
-      <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">
-        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[hotbar[hud.slot]]}</span>
-        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{hud.inv[hotbar[hud.slot]] ?? 0}</span>
+      {/* selected block name + extra pockets for off-hotbar loot */}
+      <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
+        <div className="flex items-center gap-2">
+          <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[heldId]}</span>
+          <span className="text-[11px] font-black text-white/70 pixel-shadow">x{hud.inv[heldId] ?? 0}</span>
+        </div>
+        {hud.extras.length > 0 && (
+          <div className="pointer-events-auto mc-panel p-1 flex gap-1" style={{ background: "rgba(10,10,14,0.72)" }}>
+            {hud.extras.map((id) => (
+              <button
+                key={id}
+                onClick={() => onExtra(id)}
+                className={`mc-slot ${hud.heldExtra === id ? "sel" : ""}`}
+                aria-label={BLOCK_NAME[id]}
+                style={{ width: extraSize, height: extraSize }}
+              >
+                <img src={getBlockIcon(id)} alt="" className="w-[80%] h-[80%]" draggable={false} />
+                <span className="absolute bottom-0 right-0.5 text-[9px] font-black text-white pixel-shadow leading-none">
+                  {hud.inv[id] ?? 0}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* hotbar with inventory counts */}
@@ -115,7 +164,7 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
             <button
               key={`${id}-${i}`}
               onClick={() => onSlot(i)}
-              className={`mc-slot ${i === hud.slot ? "sel" : ""}`}
+              className={`mc-slot ${hud.heldExtra === null && i === hud.slot ? "sel" : ""}`}
               aria-label={BLOCK_NAME[id]}
               style={{ width: touch ? 38 : 46, height: touch ? 38 : 46 }}
             >

@@ -103,6 +103,7 @@ interface TitleProps {
 
 const SPLASHES = [
   "Say words, win treasure!",
+  "Look at a flower — it has a name!",
   "Now with bunny buddies!",
   "Zombies hate mornings!",
   "100% homework-free!",
@@ -412,16 +413,30 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Break, Build, Jump">
           {touch ? (
-            <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
+            <p>
+              Red pickaxe breaks blocks — even flowers! Green hand places the block you are holding (or opens chests
+              and pets bunnies!). Extra pockets above the bar hold things you picked that are not on the bar. Blue
+              button jumps.
+            </p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>
+              Left-click breaks (flowers too!), right-click places or uses, Space jumps, 1-9 and 0 pick a bar block.
+              Picked flowers and ores sit in extra pockets above the bar — click one to hold it.
+            </p>
           )}
+        </Section>
+        <Section title="Look & Learn">
+          <p>
+            Point at a tree, flower, sheep or block — its <b className="text-[#ffd83d]">English name</b> appears.
+            When it glows, {touch ? "tap the name" : "press F"} and say it out loud. Walking near today's words
+            whispers them without stopping your adventure.
+          </p>
         </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b> hiding in the world. Find them, look
+            at them, then <b className="text-[#7dff8a]">say them out loud</b> to earn a star! Press{" "}
+            {touch ? "the book button" : "E"} any time to practice from the list.
           </p>
         </Section>
         <Section title="Word Chests">

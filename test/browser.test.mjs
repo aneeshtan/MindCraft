@@ -31,6 +31,14 @@ try {
   t.ok("a first-time player reaches the title screen", (await solo.text()).includes("Start Adventure"));
   t.ok("nothing touches the network before you ask for friends", solo.sockets.length === 0, solo.sockets.join(","));
 
+  await solo.click("How to Play");
+  await sleep(500);
+  t.ok("how to play teaches look-at English names", (await solo.text()).includes("English name"));
+  t.ok("how to play mentions extra pockets", (await solo.text()).includes("extra pockets"));
+  await solo.clickLabel("Close");
+  await sleep(400);
+  t.ok("closing help returns to the title", (await solo.text()).includes("Start Adventure"));
+
   await solo.click("Start Adventure");
   await sleep(2500);
   t.ok("solo play starts", (await solo.text()).includes("Day 1"));

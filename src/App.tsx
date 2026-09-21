@@ -57,6 +57,7 @@ export default function App() {
   const [stats, setStats] = useState<Stats>(() => getStats());
   const [today, setToday] = useState<TodaySet>(() => getTodaySet());
   const [discovery, setDiscovery] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
+  const [foundHint, setFoundHint] = useState<{ word: VocabWord; isNew: boolean } | null>(null);
   const [chest, setChest] = useState<{ key: string; x: number; y: number; z: number; word: VocabWord; isNew: boolean } | null>(null);
   const [limitHit, setLimitHit] = useState(false);
   const [portrait, setPortrait] = useState(false);
@@ -97,9 +98,15 @@ export default function App() {
     return () => window.clearTimeout(id);
   }, [villagerMsg]);
 
+  useEffect(() => {
+    if (!foundHint) return;
+    const id = window.setTimeout(() => setFoundHint(null), 8000);
+    return () => window.clearTimeout(id);
+  }, [foundHint]);
+
   const toastId = useRef(1);
-  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today });
-  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today };
+  const ctx = useRef({ screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today, look: hud?.look ?? null });
+  ctx.current = { screen, dead, showLearn, showAwards, showHelp, showCraft, showParents, showMyWords, showInstall, paused, limitHit, discovery, chest, today, look: hud?.look ?? null };
 
   const addToast = useCallback((title: string, desc: string, kind: ToastData["kind"]) => {
     const id = toastId.current++;
@@ -168,6 +175,7 @@ export default function App() {
     openLearn: () => undefined as void,
     openPause: () => undefined as void,
     anchor: (_a: string) => undefined as void,
+    lookSay: () => undefined as void,
     chest: (_k: string, _x: number, _y: number, _z: number) => undefined as void,
   });
   actions.current.openLearn = () => {
@@ -185,8 +193,34 @@ export default function App() {
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      speak(cand.word.w);
+      addToast(cand.isNew ? "New word nearby!" : "You found a word!", `${cand.word.emoji} ${cand.word.w} — look at it, then say it!`, "info");
+      setFoundHint({ word: cand.word, isNew: cand.isNew });
     }
+  };
+  actions.current.lookSay = () => {
+    const c = ctx.current;
+    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
+    const look = c.look;
+    const fromToday = look
+      ? c.today.words.find((d) => !d.done && (d.word.anchor === look.anchor || d.word.w === look.speak))
+      : foundHint
+        ? c.today.words.find((d) => d.word.w === foundHint.word.w)
+        : undefined;
+    if (fromToday) {
+      sfx.pop();
+      setFoundHint(null);
+      setDiscovery({ word: fromToday.word, isNew: fromToday.isNew });
+      return;
+    }
+    if (foundHint) {
+      sfx.pop();
+      const h = foundHint;
+      setFoundHint(null);
+      setDiscovery({ word: h.word, isNew: h.isNew });
+      return;
+    }
+    if (look) speak(look.speak);
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
     const c = ctx.current;
@@ -225,6 +259,7 @@ export default function App() {
         if (c.screen === "game" && !c.dead) actions.current.openPause();
       },
       onAnchor: (a) => actions.current.anchor(a),
+      onLookSay: () => actions.current.lookSay(),
       onChest: (k, x, y, z) => actions.current.chest(k, x, y, z),
       onLimitReached: () => setLimitHit(true),
       onSunset: () => addToast("The sun is setting", "Silly zombies wake up soon — build a cozy house!", "warn"),
@@ -586,6 +621,11 @@ export default function App() {
               sfx.click();
               engineRef.current?.selectSlot(i);
             }}
+            onExtra={(id) => {
+              sfx.click();
+              engineRef.current?.selectExtra(id);
+            }}
+            onLookSay={() => actions.current.lookSay()}
             onWords={() => actions.current.openLearn()}
             onAwards={() => {
               sfx.click();
@@ -632,6 +672,31 @@ export default function App() {
               }}
             />
           )}
+
+          {/* nearby-word hint — does not pause the world */}
+          {foundHint && !discovery && !overlayOpen && (
+            <div className="absolute left-1/2 -translate-x-1/2 top-[4.6rem] pointer-events-auto" style={{ zIndex: 26 }}>
+              <div className="mc-panel px-3 py-2 flex items-center gap-2 anim-pop" style={{ borderColor: "#ffd83d", background: "rgba(16,18,26,0.94)" }}>
+                <span className="text-2xl leading-none">{foundHint.word.emoji}</span>
+                <div className="min-w-0">
+                  <p className="font-display text-[13px] text-[#ffd83d] pixel-shadow uppercase">{foundHint.word.w}</p>
+                  <p className="text-[10px] font-bold text-white/70">Look at it, then say it!</p>
+                </div>
+                <button
+                  className="mc-btn mc-btn-green px-3 py-2 text-[12px] shrink-0 min-h-11"
+                  onClick={() => {
+                    sfx.pop();
+                    const h = foundHint;
+                    if (!h) return;
+                    setFoundHint(null);
+                    setDiscovery({ word: h.word, isNew: h.isNew });
+                  }}
+                >
+                  Say it
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -664,6 +729,7 @@ export default function App() {
             <SayWordCard
               word={discovery.word.w}
               emoji={discovery.word.emoji}
+              skipMatch
               tolerance={stats.settings.tolerance}
               onResult={(ok) => {
                 if (ok) handleWordSaid(discovery.word.w, true, discovery.isNew, true);
