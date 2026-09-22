@@ -25,6 +25,7 @@ export const WORDS: VocabWord[] = [
   { w: "rain", emoji: "🌧️", level: 1, anchor: "rain" },
   { w: "snow", emoji: "❄️", level: 1, anchor: "snow" },
   { w: "wood", emoji: "🪵", level: 1, anchor: "wood" },
+  { w: "ladder", emoji: "🪜", level: 1, anchor: "ladder" },
   { w: "leaf", emoji: "🍃", level: 1, anchor: "leaf" },
   { w: "dirt", emoji: "🟤", level: 1, anchor: "dirt" },
   { w: "cave", emoji: "🕳️", level: 1, anchor: "cave" },
@@ -207,6 +208,7 @@ export const SENTENCES: SentenceDef[] = [
   { s: "The sheep is white.", emoji: "🐑" },
   { s: "The pig is pink.", emoji: "🐷" },
   { s: "I can climb up.", emoji: "🧗" },
+  { s: "I climb the ladder.", emoji: "🪜" },
   { s: "The night is dark.", emoji: "🌌" },
   { s: "I eat a red apple.", emoji: "🍎" },
   { s: "I drink cold milk.", emoji: "🥛" },
@@ -246,6 +248,7 @@ export interface Stats {
   spoken: number;
   sentences: number;
   chests: number;
+  jobs: number;
   days: string[];
   profile: Record<string, WordProgress>;
   unlocked: string[];
@@ -272,6 +275,7 @@ function defaults(): Stats {
     spoken: 0,
     sentences: 0,
     chests: 0,
+    jobs: 0,
     days: [],
     profile: {},
     unlocked: [],
@@ -464,6 +468,13 @@ export function addChestOpened(): Stats {
   return s;
 }
 
+export function addJobDone(): Stats {
+  const s = loadStats();
+  s.jobs = (s.jobs ?? 0) + 1;
+  saveStats(s);
+  return s;
+}
+
 export function addPlaySeconds(sec: number): void {
   if (sec <= 0) return;
   const s = loadStats();
@@ -498,6 +509,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "great_speaker", name: "Great Speaker", desc: "Say 10 sentences", icon: "mic", reward: "crystal", rewardName: "Crystal Block", check: (s) => s.sentences >= 10 },
   { id: "seven_day", name: "Seven-Day Explorer", desc: "Practice on 7 different days", icon: "sun", reward: "diamond", rewardName: "Diamond Block", check: (s) => s.days.length >= 7 },
   { id: "chest_finder", name: "Treasure Talker", desc: "Open a Word Chest", icon: "chest", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.chests >= 1 },
+  { id: "kind_friend", name: "Kind Friend", desc: "Bring 3 gifts to your village friend", icon: "heart", reward: "gold", rewardName: "Golden Block", check: (s) => (s.jobs ?? 0) >= 3 },
 ];
 
 export function findNewAchievements(s: Stats): Achievement[] {

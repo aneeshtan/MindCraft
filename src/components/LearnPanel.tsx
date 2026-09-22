@@ -224,13 +224,15 @@ interface SayCardProps {
   word: string;
   emoji: string;
   autoPlay?: boolean;
+  /** Skip the picture-match warm-up when the child already saw the thing in the world. */
+  skipMatch?: boolean;
   tolerance: number;
   onResult: (ok: boolean) => void;
   onClose?: () => void;
   title?: string;
 }
 
-export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult, onClose, title }: SayCardProps) {
+export function SayWordCard({ word, emoji, autoPlay = true, skipMatch = false, tolerance, onResult, onClose, title }: SayCardProps) {
   const [status, setStatus] = useState<"listen" | "say" | "listening" | "success" | "retry" | "quiet">("listen");
   const [taps, setTaps] = useState<boolean[]>([]);
   const [partial, setPartial] = useState("");
@@ -247,7 +249,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   );
 
   // ---- warm-up: tap the matching picture before the harder Listen -> Say challenge ----
-  const [phase, setPhase] = useState<"match" | "learn">("match");
+  const [phase, setPhase] = useState<"match" | "learn">(skipMatch ? "learn" : "match");
   const [matchWrong, setMatchWrong] = useState<string | null>(null);
   const options = useMemo(() => {
     const seen = new Set([emoji]);
