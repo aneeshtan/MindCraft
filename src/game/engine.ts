@@ -8,6 +8,13 @@ import {
 } from "./textures";
 import { sfx, speak } from "./audio";
 import { addPlaySeconds, playSecToday, loadStats, type Settings, DEFAULT_SETTINGS } from "./words";
+import { extraPocketIds, labelForBlock, labelForMob, labelForSky, rayStopsAt, type LookLabel, type RayMode } from "./look";
+
+export interface LookInfo {
+  name: string;
+  word: string;
+  kind: LookLabel["kind"];
+}
 
 export interface HudData {
   hearts: number;
@@ -21,6 +28,9 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  look: LookInfo | null;
+  held: number | null;
+  extra: number[];
 }
 
 export interface DeathStats {
@@ -44,6 +54,12 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onVillager?: () => void;
+  /** First time this session the child picks up a named thing. */
+  onFirstPickup?: (word: string, name: string) => void;
+  /** F on web — say the English name of whatever is in the crosshair. */
+  onSayLook?: () => void;
+  /** Handed a requested gift to the villager friend. */
+  onGift?: (word: string) => void;
   // multiplayer: fired for things this player did that friends need to see
   onLocalBlock?: (x: number, y: number, z: number, id: number) => void;
   onLocalChest?: (x: number, y: number, z: number) => void;
@@ -153,9 +169,13 @@ export class Engine {
   // progression state
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
+  private held: number | null = null;
   private inv: Record<number, number> = {};
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
+  private seenPickup = new Set<string>();
+  private jobWant: number[] = [];
+  private lastLookName = "";
 
   // time
   private dayFrac = 0.03;
@@ -413,6 +433,25 @@ export class Engine {
 
   selectSlot(i: number): void {
     this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+    this.held = null;
+  }
+
+  /** Hold an off-hotbar find (flower, cobble, ore) so the next place uses it. */
+  holdExtra(id: number): void {
+    if ((this.inv[id] ?? 0) <= 0) return;
+    this.held = id;
+  }
+
+  setJobWant(ids: number[]): void {
+    this.jobWant = ids.slice();
+  }
+
+  peekLook(): LookInfo | null {
+    return this.toLookInfo(this.computeLook());
+  }
+
+  private placingId(): number {
+    return this.held ?? this.hotbar[this.slot];
   }
 
   addLook(dx: number, dy: number): void {
@@ -467,7 +506,7 @@ export class Engine {
 
   breakBlock(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "break");
     if (!hit) {
       // A tap that hits nothing — sky, open water, too far away — used to be
       // totally silent, which reads as "the game is broken" rather than "aim
@@ -494,6 +533,11 @@ export class Engine {
     this.blocksMined++;
     sfx.breakBlock();
     this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
+    const picked = labelForBlock(id);
+    if (picked && !this.seenPickup.has(picked.word)) {
+      this.seenPickup.add(picked.word);
+      this.cb.onFirstPickup?.(picked.word, picked.name);
+    }
     // attacking a mob with the same gesture
     this.pokeMobs();
   }
@@ -522,7 +566,8 @@ export class Engine {
 
   useAction(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    if (this.tryGiftFriend()) return;
+    const hit = this.raycast(6, "place");
     if (hit) {
       const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
       if (id === B.CHEST) {
@@ -543,9 +588,32 @@ export class Engine {
     this.placeBlock();
   }
 
+  private tryGiftFriend(): boolean {
+    if (!this.jobWant.length) return false;
+    const id = this.placingId();
+    if (!this.jobWant.includes(id) || (this.inv[id] ?? 0) <= 0) return false;
+    let friend: Mob | null = null;
+    for (const m of this.mobs) {
+      if (m.kind !== "villager") continue;
+      if (m.group.position.distanceTo(this.pos) < 2.8) {
+        friend = m;
+        break;
+      }
+    }
+    if (!friend) return false;
+    this.inv[id] = (this.inv[id] ?? 0) - 1;
+    if (this.held === id && (this.inv[id] ?? 0) <= 0) this.held = null;
+    const lab = labelForBlock(id);
+    this.cb.onGift?.(lab?.word ?? "gift");
+    sfx.heart();
+    this.burst(friend.group.position.x, friend.group.position.y + 1.2, friend.group.position.z, "#ff8ab0", 14, 2.8);
+    this.launchFireworks(1);
+    return true;
+  }
+
   placeBlock(): void {
     if (this.dead || this.paused) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "place");
     if (!hit || !hit.n) {
       this.cb.onToast("Nothing to build on!", "Aim at a block, then try again.", "info");
       sfx.click();
@@ -565,7 +633,7 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.placingId();
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
       this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
@@ -575,6 +643,7 @@ export class Engine {
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    if (this.held === id && this.inv[id] <= 0) this.held = null;
     sfx.place();
     this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
   }
@@ -698,6 +767,7 @@ export class Engine {
     this.inv = {};
     this.giveStarterInv();
     this.slot = 0;
+    this.held = null;
     this.resetPlayer();
     try {
       localStorage.removeItem(SAVE_KEY);
@@ -729,6 +799,9 @@ export class Engine {
     this.vel.set(0, 0, 0);
     this.hearts = 10;
     this.dead = false;
+    // a little downward so the first seconds show a named block, not empty sky
+    this.yaw = 0.6;
+    this.pitch = -0.35;
   }
 
   // ---------------- input ----------------
@@ -746,6 +819,7 @@ export class Engine {
       else if (n === 0) this.selectSlot(9);
     }
     if (e.code === "KeyE") this.cb.onEKey();
+    if (e.code === "KeyF") this.cb.onSayLook?.();
     if (e.code === "KeyP" || e.code === "Escape") {
       if (e.code === "KeyP") this.cb.onPauseKey();
     }
@@ -759,7 +833,7 @@ export class Engine {
     );
   }
 
-  private raycast(maxDist: number): { x: number; y: number; z: number; n: [number, number, number] } | null {
+  private raycast(maxDist: number, mode: RayMode = "place"): { x: number; y: number; z: number; n: [number, number, number] } | null {
     const o = this.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
     const d = this.lookDir();
     let x = Math.floor(o.x);
@@ -778,7 +852,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (rayStopsAt(id, mode)) return { x, y, z, n };
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
@@ -1281,6 +1355,42 @@ export class Engine {
     }
   }
 
+  private toLookInfo(lab: LookLabel | null): LookInfo | null {
+    if (!lab) return null;
+    return { name: lab.name, word: lab.word, kind: lab.kind };
+  }
+
+  private computeLook(): LookLabel | null {
+    const dir = this.lookDir();
+    let best: LookLabel | null = null;
+    let bestDot = 0.72;
+    const consider = (kind: string, pos: THREE.Vector3) => {
+      const to = pos.clone().sub(this.pos);
+      to.y -= 0.3;
+      const dist = to.length();
+      if (dist > 7 || dist < 0.2) return;
+      const dot = to.normalize().dot(dir);
+      if (dot > bestDot) {
+        const lab = labelForMob(kind);
+        if (lab) {
+          bestDot = dot;
+          best = lab;
+        }
+      }
+    };
+    for (const m of this.mobs) consider(m.kind, m.group.position);
+    if (this.pet) consider(this.pet.kind, this.pet.group.position);
+    if (best) return best;
+
+    const hit = this.raycast(8, "look");
+    if (hit) {
+      const lab = labelForBlock(this.world.getBlockGen(hit.x, hit.y, hit.z));
+      if (lab) return lab;
+    }
+    const elev = Math.sin(this.dayFrac * Math.PI * 2);
+    return labelForSky(this.pitch, elev, this.raining);
+  }
+
   // ---------------- discovery scanner ----------------
   private updateDiscovery(dt: number): void {
     this.anchorScanT -= dt;
@@ -1311,6 +1421,7 @@ export class Engine {
           else if (id === B.GOLD || id === B.GOLDORE) found.add("gold");
           else if (id === B.DIAMOND || id === B.GEM || id === B.CRYSTAL) found.add("diamond");
           else if (id === B.CHEST) found.add("box");
+          else if (id === B.LADDER) found.add("ladder");
           else if (id === B.PLANK) planks++;
         }
     if (planks >= 4) found.add("house");
@@ -1612,8 +1723,11 @@ export class Engine {
 
     // ---- HUD ----
     this.hudT += dt;
-    if (this.hudT > 0.25) {
+    const look = this.playing && !this.paused && !this.dead ? this.toLookInfo(this.computeLook()) : null;
+    const lookName = look?.name ?? "";
+    if (this.hudT > 0.12 || lookName !== this.lastLookName) {
       this.hudT = 0;
+      this.lastLookName = lookName;
       const hour = Math.floor((6 + this.dayFrac * 24) % 24);
       const phase: HudData["phase"] =
         elev < -0.02 ? "night" : elev > 0.3 ? "day" : this.prevElev > elev ? "sunset" : "morning";
@@ -1629,6 +1743,9 @@ export class Engine {
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
+        look,
+        held: this.held,
+        extra: extraPocketIds(this.inv, this.hotbar),
       });
     }
 
@@ -1689,6 +1806,7 @@ export class Engine {
     this.dayFrac = dayFrac;
     this.hearts = 10;
     this.dead = false;
+    this.held = null;
     this.resetPlayer();
     this.giveStarterInv();
   }

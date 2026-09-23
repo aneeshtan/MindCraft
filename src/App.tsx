@@ -7,6 +7,7 @@ import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
   resetProgress, WORDS, type Achievement, type Stats, type Settings, type VocabWord, type TodaySet,
 } from "./game/words";
+import { activeJob, completeJob, type FriendJob } from "./game/jobs";
 import HUD from "./components/HUD";
 import TouchControls from "./components/TouchControls";
 import LearnPanel, { SayWordCard } from "./components/LearnPanel";
@@ -63,6 +64,9 @@ export default function App() {
   const [hasSave, setHasSave] = useState(false);
   const [installEvt, setInstallEvt] = useState<BeforeInstallPromptEvent | null>(null);
   const [villagerMsg, setVillagerMsg] = useState<{ id: number; text: string } | null>(null);
+  const [job, setJob] = useState<FriendJob | null>(() =>
+    activeJob(getTodaySet().words.map((d) => d.word.w))
+  );
 
   // ---------- multiplayer ----------
   const netRef = useRef<NetClient | null>(null);
@@ -115,6 +119,9 @@ export default function App() {
     const t = getTodaySet();
     setToday(t);
     engineRef.current?.setTodayAnchors(anchorsOf(t));
+    const next = activeJob(t.words.map((d) => d.word.w));
+    setJob(next);
+    engineRef.current?.setJobWant(next?.wantIds ?? []);
   }, []);
 
   // ---------- award granting ----------
@@ -181,12 +188,23 @@ export default function App() {
   };
   actions.current.anchor = (anchor: string) => {
     const c = ctx.current;
-    if (c.screen !== "game" || c.dead || c.discovery || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
+    if (c.screen !== "game" || c.dead || c.chest || c.showLearn || c.showAwards || c.showHelp || c.showCraft || c.showParents || c.showMyWords || c.paused || c.limitHit) return;
     const cand = c.today.words.find((d) => !d.done && d.word.anchor === anchor);
     if (cand) {
       sfx.pop();
-      setDiscovery({ word: cand.word, isNew: cand.isNew });
+      addToast(cand.isNew ? "New word nearby!" : "You found a word!", `Look — ${cand.word.w}!`, "info");
+      speak(cand.word.w);
     }
+  };
+  const openKnownChest = (key: string, x: number, y: number, z: number, word: string) => {
+    engineRef.current?.openChestNow(key, x, y, z);
+    const s1 = addChestOpened();
+    const newly = findNewAchievements(s1);
+    if (newly.length) grant(newly, s1);
+    else setStats(s1);
+    const loot = CHEST_LOOT[Math.floor(Math.random() * CHEST_LOOT.length)];
+    engineRef.current?.craft([], loot);
+    addToast("You know this word!", `${word} — treasure is yours!`, "award");
   };
   actions.current.chest = (key: string, x: number, y: number, z: number) => {
     const c = ctx.current;
@@ -194,6 +212,11 @@ export default function App() {
     const un = c.today.words.filter((d) => !d.done);
     const pick = un.find((d) => !d.word.anchor) ?? un[0] ?? { word: WORDS[Math.floor(Math.random() * WORDS.length)], isNew: false, done: false };
     sfx.pop();
+    if (getStats().learned.includes(pick.word.w)) {
+      speak(pick.word.w);
+      openKnownChest(key, x, y, z, pick.word.w);
+      return;
+    }
     setChest({ key, x, y, z, word: pick.word, isNew: pick.isNew });
   };
 
@@ -233,6 +256,12 @@ export default function App() {
       onPose: (x, y, z, yaw, moving, dt) => netRef.current?.sendPose(x, y, z, yaw, moving, dt),
       onVillager: () => {
         const t = ctx.current.today;
+        const want = activeJob(t.words.map((d) => d.word.w));
+        if (want) {
+          setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: want.ask }));
+          speak(want.ask);
+          return;
+        }
         const done = t.words.filter((d) => d.done).length;
         const total = t.words.length;
         const lines = [
@@ -247,13 +276,42 @@ export default function App() {
         setVillagerMsg((m) => ({ id: (m?.id ?? 0) + 1, text: pick }));
         speak(pick);
       },
+      onFirstPickup: (word, name) => {
+        addToast(name, `That's a ${word}!`, "info");
+        speak(word);
+      },
+      onSayLook: () => {
+        const look = engineRef.current?.peekLook();
+        if (!look) return;
+        const cand = ctx.current.today.words.find((d) => !d.done && d.word.w === look.word);
+        if (!cand) return;
+        sfx.pop();
+        setDiscovery({ word: cand.word, isNew: cand.isNew });
+      },
+      onGift: (word) => {
+        const t = ctx.current.today;
+        const want = activeJob(t.words.map((d) => d.word.w));
+        if (want) completeJob(want.id);
+        const s = getStats();
+        s.gifts = (s.gifts ?? 0) + 1;
+        saveStats(s);
+        const cand = t.words.find((d) => d.word.w === word);
+        handleWordSaid(word, true, cand?.isNew ?? false, true);
+        addToast(want?.thanks ?? "Thank you!", "Your friend is happy!", "award");
+        speak(want?.thanks ?? "Thank you!");
+        refreshToday();
+      },
     });
     engineRef.current = eng;
     eng.init();
     const s = getStats();
     eng.applySettings(s.settings);
     eng.applyUnlocks(s.claimed);
-    eng.setTodayAnchors(anchorsOf(getTodaySet()));
+    const startToday = getTodaySet();
+    eng.setTodayAnchors(anchorsOf(startToday));
+    const startJob = activeJob(startToday.words.map((d) => d.word.w));
+    setJob(startJob);
+    eng.setJobWant(startJob?.wantIds ?? []);
     setHasSave(eng.hasSave());
 
     const bip = (e: Event) => {
@@ -271,7 +329,7 @@ export default function App() {
       eng.dispose();
       engineRef.current = null;
     };
-  }, [addToast, refreshToday]);
+  }, [addToast, refreshToday, handleWordSaid]);
 
   // ---------- multiplayer wiring ----------
   useEffect(() => {
@@ -578,13 +636,20 @@ export default function App() {
             hud={hud}
             hotbar={hotbar}
             icons={icons}
+            extraIcons={(hud?.extra ?? []).map((id) => getBlockIcon(id))}
             wordsDone={wordsDone}
             wordsTotal={wordsTotal}
             awardsCount={stats.unlocked.length}
             touch={touch}
+            todayWords={today.words.filter((d) => !d.done).map((d) => d.word.w)}
+            jobAsk={job?.word ?? null}
             onSlot={(i) => {
               sfx.click();
               engineRef.current?.selectSlot(i);
+            }}
+            onHoldExtra={(id) => {
+              sfx.click();
+              engineRef.current?.holdExtra(id);
             }}
             onWords={() => actions.current.openLearn()}
             onAwards={() => {
@@ -597,6 +662,14 @@ export default function App() {
               setShowCraft(true);
             }}
             onPause={() => actions.current.openPause()}
+            onSayLook={() => {
+              const look = engineRef.current?.peekLook() ?? hud?.look;
+              if (!look) return;
+              const cand = today.words.find((d) => !d.done && d.word.w === look.word);
+              if (!cand) return;
+              sfx.pop();
+              setDiscovery({ word: cand.word, isNew: cand.isNew });
+            }}
           />
           {touch && !overlayOpen && <TouchControls engine={engineRef.current} />}
           {roomCode && !overlayOpen && <FriendsBar friends={roomFriends} code={roomCode} onWarp={handleWarp} />}
@@ -822,6 +895,7 @@ export default function App() {
       {showCraft && hud && (
         <CraftPanel
           inv={hud.inv}
+          highlight={job?.word === "ladder" ? "Ladder" : null}
           onClose={() => {
             sfx.click();
             setShowCraft(false);

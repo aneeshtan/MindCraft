@@ -1,25 +1,53 @@
 import type { HudData } from "../game/engine";
 import { BLOCK_NAME } from "../game/blocks";
-import { IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer } from "./icons";
+import { IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer, IconMic } from "./icons";
 
 interface Props {
   hud: HudData | null;
   hotbar: number[];
   icons: string[];
+  extraIcons: string[];
   wordsDone: number;
   wordsTotal: number;
   awardsCount: number;
   touch: boolean;
+  todayWords: string[];
+  jobAsk: string | null;
   onSlot: (i: number) => void;
+  onHoldExtra: (id: number) => void;
   onWords: () => void;
   onAwards: () => void;
   onCraft: () => void;
   onPause: () => void;
+  onSayLook: () => void;
 }
 
-export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause }: Props) {
+export default function HUD({
+  hud,
+  hotbar,
+  icons,
+  extraIcons,
+  wordsDone,
+  wordsTotal,
+  awardsCount,
+  touch,
+  todayWords,
+  jobAsk,
+  onSlot,
+  onHoldExtra,
+  onWords,
+  onAwards,
+  onCraft,
+  onPause,
+  onSayLook,
+}: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
+  const slotPx = touch ? 44 : 46;
+  const heldName = hud.held != null ? BLOCK_NAME[hud.held] : BLOCK_NAME[hotbar[hud.slot]];
+  const heldCount = hud.held != null ? (hud.inv[hud.held] ?? 0) : (hud.inv[hotbar[hud.slot]] ?? 0);
+  const canSay = !!(hud.look && todayWords.includes(hud.look.word));
+
   return (
     <div className="absolute inset-0 pointer-events-none select-none" style={{ zIndex: 20 }}>
       {/* crosshair */}
@@ -29,6 +57,25 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
             <div className="absolute left-1/2 top-0 h-full w-[2.5px] -translate-x-1/2 bg-white" />
             <div className="absolute top-1/2 left-0 w-full h-[2.5px] -translate-y-1/2 bg-white" />
           </div>
+        </div>
+      )}
+
+      {/* look-at English name — always on, never pauses play */}
+      {hud.look && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-[42%] sm:top-[46%] flex flex-col items-center gap-1.5">
+          <span className="mc-panel px-3 py-1 font-display text-[15px] sm:text-lg text-white pixel-shadow" style={{ background: "rgba(14,14,19,0.82)" }}>
+            You see <span className="text-[#ffd83d]">{hud.look.name}</span>
+          </span>
+          {canSay && (
+            <button
+              onClick={onSayLook}
+              className="mc-btn mc-btn-green pointer-events-auto px-3 py-1.5 text-[13px] anim-hint"
+              aria-label={`Say ${hud.look.word}`}
+            >
+              <IconMic size={14} />
+              SAY IT{!touch && <span className="text-[10px] opacity-80">F</span>}
+            </button>
+          )}
         </div>
       )}
 
@@ -63,8 +110,8 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
         </div>
       </div>
 
-      {/* top-center: daily word quest banner */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 safe-t">
+      {/* top-center: daily word quest + friend job */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 safe-t flex flex-col items-center gap-1">
         <div
           className={`mc-panel px-3.5 py-1.5 flex items-center gap-2 ${questDone ? "" : "anim-hint"}`}
           style={{
@@ -78,6 +125,11 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
           </span>
           {questDone && <span className="text-[10px] font-black text-[#ffd83d] tracking-wider">DONE!</span>}
         </div>
+        {jobAsk && (
+          <span className="mc-panel px-2.5 py-1 font-display text-[12px] sm:text-[13px] text-[#ffe9a8] pixel-shadow" style={{ background: "rgba(14,14,19,0.9)" }}>
+            Friend wants {jobAsk}
+          </span>
+        )}
       </div>
 
       {/* top-right: words / craft / awards / pause */}
@@ -103,10 +155,36 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
       </div>
 
       {/* selected block name */}
-      <div className="absolute bottom-[112px] sm:bottom-[104px] left-1/2 -translate-x-1/2 flex items-center gap-2">
-        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{BLOCK_NAME[hotbar[hud.slot]]}</span>
-        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{hud.inv[hotbar[hud.slot]] ?? 0}</span>
+      <div
+        className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-2 ${
+          hud.extra.length > 0 ? "bottom-[168px] sm:bottom-[160px]" : "bottom-[112px] sm:bottom-[104px]"
+        }`}
+      >
+        <span className="font-display text-sm sm:text-base text-white/90 pixel-shadow">{heldName}</span>
+        <span className="text-[11px] font-black text-white/70 pixel-shadow">x{heldCount}</span>
       </div>
+
+      {/* extra pockets for finds that are not on the hotbar */}
+      {hud.extra.length > 0 && (
+        <div className="absolute bottom-[58px] sm:bottom-[56px] left-1/2 -translate-x-1/2 pointer-events-auto">
+          <div className="mc-panel p-1 flex gap-1" style={{ background: "rgba(10,10,14,0.72)" }}>
+            {hud.extra.map((id, i) => (
+              <button
+                key={`${id}-${i}`}
+                onClick={() => onHoldExtra(id)}
+                className={`mc-slot ${hud.held === id ? "sel" : ""}`}
+                aria-label={BLOCK_NAME[id]}
+                style={{ width: slotPx, height: slotPx }}
+              >
+                <img src={extraIcons[i]} alt="" className="w-[80%] h-[80%]" draggable={false} />
+                <span className="absolute bottom-0 right-0.5 text-[10px] font-black text-white pixel-shadow leading-none">
+                  {hud.inv[id] ?? 0}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* hotbar with inventory counts */}
       <div className="absolute bottom-0 left-1/2 -translate-x-1/2 safe-b pointer-events-auto">
@@ -115,9 +193,9 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
             <button
               key={`${id}-${i}`}
               onClick={() => onSlot(i)}
-              className={`mc-slot ${i === hud.slot ? "sel" : ""}`}
+              className={`mc-slot ${i === hud.slot && hud.held == null ? "sel" : ""}`}
               aria-label={BLOCK_NAME[id]}
-              style={{ width: touch ? 38 : 46, height: touch ? 38 : 46 }}
+              style={{ width: slotPx, height: slotPx }}
             >
               <img src={icons[i]} alt="" className="w-[80%] h-[80%]" draggable={false} />
               <span className="absolute bottom-0 right-0.5 text-[10px] font-black text-white pixel-shadow leading-none">
@@ -134,4 +212,3 @@ export default function HUD({ hud, hotbar, icons, wordsDone, wordsTotal, awardsC
     </div>
   );
 }
-

@@ -1,5 +1,6 @@
 // Vocabulary system — fully data-driven. Add words/sentences here, no engine changes needed.
 import { seededShuffle } from "./noise";
+import { resetJobs } from "./jobs";
 
 export interface VocabWord {
   w: string;
@@ -32,6 +33,7 @@ export const WORDS: VocabWord[] = [
   { w: "lamp", emoji: "💡", level: 1, anchor: "lamp" },
   { w: "gold", emoji: "🥇", level: 1, anchor: "gold" },
   { w: "friend", emoji: "🧑‍🌾", level: 1, anchor: "friend" },
+  { w: "ladder", emoji: "🪜", level: 1, anchor: "ladder" },
   // animals
   { w: "dog", emoji: "🐶", level: 1 },
   { w: "cat", emoji: "🐱", level: 1 },
@@ -252,6 +254,7 @@ export interface Stats {
   claimed: string[];
   playSec: Record<string, number>;
   settings: Settings;
+  gifts: number;
 }
 
 const KEY = "wc_words_v3";
@@ -278,6 +281,7 @@ function defaults(): Stats {
     claimed: [],
     playSec: {},
     settings: { ...DEFAULT_SETTINGS },
+    gifts: 0,
   };
 }
 
@@ -310,6 +314,7 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  resetJobs();
 }
 
 export function todayKey(): string {
@@ -498,6 +503,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "great_speaker", name: "Great Speaker", desc: "Say 10 sentences", icon: "mic", reward: "crystal", rewardName: "Crystal Block", check: (s) => s.sentences >= 10 },
   { id: "seven_day", name: "Seven-Day Explorer", desc: "Practice on 7 different days", icon: "sun", reward: "diamond", rewardName: "Diamond Block", check: (s) => s.days.length >= 7 },
   { id: "chest_finder", name: "Treasure Talker", desc: "Open a Word Chest", icon: "chest", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.chests >= 1 },
+  { id: "kind_friend", name: "Kind Friend", desc: "Give your friend 3 gifts", icon: "heart", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => (s.gifts ?? 0) >= 3 },
 ];
 
 export function findNewAchievements(s: Stats): Achievement[] {

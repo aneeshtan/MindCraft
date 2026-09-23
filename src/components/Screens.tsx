@@ -412,16 +412,17 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Break, Build, Jump">
           {touch ? (
-            <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
+            <p>Red pickaxe breaks blocks and picks flowers. Green hand places blocks (or opens chests, gives gifts, and pets bunnies!). Blue button jumps.</p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>Left-click breaks (and picks flowers), right-click places or uses, Space jumps, 1-9 picks a block, F says the name you see.</p>
           )}
         </Section>
         <Section title="Word Adventure">
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Look at a tree, water or flower — the English
+            name appears while you keep playing. Tap <b className="text-[#7dff8a]">SAY IT</b>
+            {!touch && " (or press F)"} when you want to practice. Your friend may ask for a flower, wood or a ladder!
+            Press {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
         <Section title="Word Chests">
@@ -626,7 +627,7 @@ export function MyWordsScreen({
 }
 
 // ---------------- CRAFTING ----------------
-export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, number>; onClose: () => void; onCraft: (r: Recipe) => boolean }) {
+export function CraftPanel({ inv, onClose, onCraft, highlight }: { inv: Record<number, number>; onClose: () => void; onCraft: (r: Recipe) => boolean; highlight?: string | null }) {
   return (
     <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
       <div className="mc-panel p-5 w-full max-w-md anim-pop">
@@ -642,7 +643,14 @@ export function CraftPanel({ inv, onClose, onCraft }: { inv: Record<number, numb
           {RECIPES.map((r) => {
             const can = r.needs.every(([id, n]) => (inv[id] ?? 0) >= n);
             return (
-              <div key={r.name} className="mc-panel p-3 flex items-center gap-3" style={{ background: "rgba(26,28,40,0.9)" }}>
+              <div
+                key={r.name}
+                className="mc-panel p-3 flex items-center gap-3"
+                style={{
+                  background: highlight === r.name ? "rgba(46,90,26,0.92)" : "rgba(26,28,40,0.9)",
+                  borderColor: highlight === r.name ? "#ffd83d" : undefined,
+                }}
+              >
                 <img src={getBlockIcon(r.icon)} alt="" className="w-10 h-10" />
                 <div className="flex-1 min-w-0">
                   <p className="font-display text-[15px] pixel-shadow">{r.name}</p>
