@@ -12,12 +12,12 @@ const config: CapacitorConfig = {
     // the game canvas fills the screen and manages its own safe areas
     contentInset: "never",
     scrollEnabled: false,
-    backgroundColor: "#10131a",
+    backgroundColor: "#f7c9ec",
   },
   plugins: {
     SplashScreen: {
       launchAutoHide: false,
-      backgroundColor: "#10131a",
+      backgroundColor: "#f7c9ec",
       showSpinner: false,
     },
   },
