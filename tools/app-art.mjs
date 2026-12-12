@@ -83,5 +83,7 @@ await render(icon, 1024, 'icon-1024.png');
 await render(icon, 1024, 'icon-512.png', 512);
 await render(icon, 1024, 'icon-192.png', 192);
 await render(icon, 1024, 'icon-180.png', 180);
-await render(splash, 2732, 'splash-2732.png');
+await render(splash, 2732, 'splash-2732.png');       // @3x
+await render(splash, 2732, 'splash-1822.png', 1822); // @2x
+await render(splash, 2732, 'splash-911.png', 911);   // @1x
 await b.close();
