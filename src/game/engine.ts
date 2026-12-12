@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
 import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, DROPS, HUNGER_VALUE } from "./blocks";
-import { createMob, type MobKind, type MobParts } from "./mobs";
-import { createAvatar, type Avatar } from "./avatar";
+import { createMob, animateMob, pokeMob, cheerMob, poofAway, updateMobFx, type MobKind, type MobParts } from "./mobs";
+import { createAvatar, animateAvatar, type Avatar } from "./avatar";
 import {
   makeMobTextures, makeSquareSkyTexture, makeCloudTexture, makeParticleTexture, makeGlowTexture, type MobTextures,
 } from "./textures";
@@ -551,7 +551,8 @@ export class Engine {
         m.hp -= 1;
         m.vel.add(look.multiplyScalar(4)).setY(3);
         sfx.hitMob();
-        this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, "#b8e8a0", 8, 2.6);
+        pokeMob(m.group);
+        this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, m.kind === "zombie" ? "#b9f2d6" : "#ffd3ea", 8, 2.6);
         if (m.hp <= 0) this.killMob(m, true);
         return true;
       }
@@ -1067,6 +1068,7 @@ export class Engine {
     if (this.pet) return;
     const p = this.addMob("bunny", this.pos.x + 2, this.pos.y + 1, this.pos.z + 2);
     this.pet = p;
+    cheerMob(p.group);
     this.cb.onToast("Bunny Buddy", "Your new friend hops along with you!", "award");
   }
 
@@ -1078,9 +1080,9 @@ export class Engine {
 
   private killMob(m: Mob, byPlayer: boolean): void {
     const p = m.group.position;
-    this.burst(p.x, p.y + m.h * 0.5, p.z, m.kind === "zombie" ? "#7ac96a" : "#f2f2f2", 16, 3.4);
+    this.burst(p.x, p.y + m.h * 0.5, p.z, m.kind === "zombie" ? "#b9f2d6" : "#ffd3ea", 12, 3.4);
     this.burst(p.x, p.y + m.h * 0.7, p.z, "#ffffff", 8, 2.2);
-    this.scene.remove(m.group);
+    poofAway(m.group, this.scene); // pops, shrinks into pastel puffs, then leaves the scene
     this.mobs = this.mobs.filter((x) => x !== m);
     if (m.kind === "zombie") {
       sfx.zombieDie();
@@ -1098,6 +1100,7 @@ export class Engine {
   private updateMobs(dt: number, dayT: number): void {
     const friendly = this.settings.friendly;
     const zombiesOn = this.settings.zombies;
+    updateMobFx(this.scene, dt);
 
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -1123,7 +1126,7 @@ export class Engine {
       // daytime burning for zombies (they poof away, no scary bits)
       if (m.kind === "zombie" && dayT > 0.65) {
         m.burnT += dt;
-        if (Math.random() < dt * 14) this.burst(p.x, p.y + m.h * 0.8, p.z, "#ffb347", 2, 1.6);
+        if (Math.random() < dt * 14) this.burst(p.x, p.y + m.h * 0.8, p.z, "#fff3a6", 2, 1.6);
         if (m.burnT > 2.2) {
           this.killMob(m, false);
           continue;
@@ -1216,8 +1219,9 @@ export class Engine {
         // ridden: snapped directly under the player each frame, no independent physics
         const back = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).multiplyScalar(0.2);
         p.set(this.pos.x + back.x, this.pos.y, this.pos.z + back.z);
-        m.group.rotation.y = this.yaw;
         m.vel.set(0, 0, 0);
+        // model faces +Z and the camera looks down -Z: half a turn puts the pony's head in front of the rider
+        animateMob(m.group, dt, false, this.yaw + Math.PI, this.pos.x, this.pos.y, this.pos.z, { riding: true });
         continue;
       } else if (m.kind === "horse" && m === this.horse) {
         // tamed but on foot: follows like the bunny, never despawns
@@ -1285,15 +1289,8 @@ export class Engine {
         continue;
       }
 
-      // animate limbs
-      const swing = m.moving || m.kind === "zombie" ? Math.sin(performance.now() * 0.008 + p.x) * 0.55 : 0;
-      if (m.parts.legL) m.parts.legL.rotation.x = swing;
-      if (m.parts.legR) m.parts.legR.rotation.x = -swing;
-      if (m.kind !== "zombie") {
-        if (m.parts.armL) m.parts.armL.rotation.z = swing * 0.5;
-        if (m.parts.armR) m.parts.armR.rotation.z = -swing * 0.5;
-      }
-      m.group.rotation.y = m.dir;
+      // animate (walk cycle, breathing, blinking, head turns… all visual, see mobs.ts)
+      animateMob(m.group, dt, m.moving, m.dir, this.pos.x, this.pos.y, this.pos.z, m === this.pet ? { pet: true } : undefined);
       void friendly;
     }
   }
@@ -2118,10 +2115,7 @@ export class Engine {
       r.walkT += dt * 9;
       const want = r.moving ? Math.sin(r.walkT) * 0.72 : 0;
       r.swing += (want - r.swing) * Math.min(1, dt * 10);
-      r.avatar.parts.legL.rotation.x = r.swing;
-      r.avatar.parts.legR.rotation.x = -r.swing;
-      r.avatar.parts.armL.rotation.x = -r.swing * 0.8;
-      r.avatar.parts.armR.rotation.x = r.swing * 0.8;
+      animateAvatar(r.avatar, dt, r.swing, r.moving);
 
       // Name tags shrink with distance in perspective; nudge them back up so a
       // friend across the valley is still readable.

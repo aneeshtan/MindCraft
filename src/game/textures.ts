@@ -465,95 +465,111 @@ export function makeGlowTexture(color: string): THREE.CanvasTexture {
 }
 
 // ---------- mob skins ----------
+// Smooth fabric / hide patterns that wrap the plush bodies built in mobs.ts
+// (faces and fur are sculpted and vertex-coloured there, so only real patterns
+// need a texture).
 export interface MobTextures {
-  zSkin: THREE.CanvasTexture;
-  zFace: THREE.CanvasTexture;
-  zShirt: THREE.CanvasTexture;
-  zPants: THREE.CanvasTexture;
-  wool: THREE.CanvasTexture;
-  sheepFace: THREE.CanvasTexture;
-  pigSkin: THREE.CanvasTexture;
-  pigFace: THREE.CanvasTexture;
-  chickBody: THREE.CanvasTexture;
-  chickFace: THREE.CanvasTexture;
-  bunny: THREE.CanvasTexture;
+  /** cow hide: cream with pink and lilac spots */
+  cowHide: THREE.CanvasTexture;
+  /** sleepy zombie's stripy pyjamas */
+  pyjama: THREE.CanvasTexture;
+  /** candy-shop keeper's peppermint-striped coat */
+  apron: THREE.CanvasTexture;
+  /** lollipop swirl */
+  swirl: THREE.CanvasTexture;
 }
 
 export function makeMobTextures(): MobTextures {
-  const mk = (base: string, seed: number, fn?: (g: CanvasRenderingContext2D, rnd: () => number) => void) => {
+  const mk = (w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void, repeat = true) => {
     const c = document.createElement("canvas");
-    c.width = 16;
-    c.height = 16;
-    const g = c.getContext("2d")!;
-    g.fillStyle = base;
-    g.fillRect(0, 0, 16, 16);
-    const rnd = makeRnd(seed);
-    for (let i = 0; i < 22; i++) {
-      g.fillStyle = `rgba(0,0,0,${0.05 + rnd() * 0.09})`;
-      g.fillRect(Math.floor(rnd() * 16), Math.floor(rnd() * 16), 1, 1);
-    }
-    if (fn) fn(g, rnd);
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d")!, w, h);
     const tex = new THREE.CanvasTexture(c);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.generateMipmaps = false;
     tex.colorSpace = THREE.SRGBColorSpace;
+    if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
     return tex;
   };
+  // tiny deterministic generator so the cow always wears the same spots
+  let seed = 20240607;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
   return {
-    // goofy friendly zombie: big round eyes, silly grin
-    zSkin: mk("#5aa851", 11),
-    zFace: mk("#5aa851", 22, (g) => {
-      g.fillStyle = "#ffffff";
-      g.fillRect(2, 5, 4, 4);
-      g.fillRect(10, 5, 4, 4);
-      g.fillStyle = "#17331a";
-      g.fillRect(4, 6, 2, 2);
-      g.fillRect(11, 6, 2, 2);
-      g.fillStyle = "#2e5426";
-      g.fillRect(4, 11, 8, 2);
-      g.fillStyle = "#ffffff";
-      g.fillRect(5, 11, 2, 1);
-      g.fillRect(9, 11, 2, 1);
+    cowHide: mk(512, 256, (g, w, h) => {
+      g.fillStyle = "#fff6e9";
+      g.fillRect(0, 0, w, h);
+      const cols = ["#ffb3d6", "#cdb8ff", "#ffc4df", "#d9c8ff"];
+      const spots = 11;
+      for (let i = 0; i < spots; i++) {
+        const x = ((i + 0.5) / spots) * w + (rnd() - 0.5) * 30;
+        const y = h * (0.26 + ((i * 5) % 4) * 0.15 + (rnd() - 0.5) * 0.06);
+        g.fillStyle = cols[i % cols.length];
+        // wobbly blob, drawn three times so it wraps cleanly across the seam
+        const lobes: [number, number, number, number][] = [];
+        for (let k = 0; k < 4; k++) lobes.push([(rnd() - 0.5) * 36, (rnd() - 0.5) * 20, 22 + rnd() * 20, 14 + rnd() * 12]);
+        for (const ox of [-w, 0, w]) {
+          for (const [dx, dy, rx, ry] of lobes) {
+            g.beginPath();
+            g.ellipse(x + dx + ox, y + dy, rx, ry, 0, 0, Math.PI * 2);
+            g.fill();
+          }
+        }
+      }
     }),
-    zShirt: mk("#3aa7a7", 33),
-    zPants: mk("#5a5aa8", 44),
-    wool: mk("#f2efe6", 55),
-    sheepFace: mk("#d8d4c8", 66, (g) => {
-      g.fillStyle = "#2b2b2b";
-      g.fillRect(3, 6, 2, 2);
-      g.fillRect(11, 6, 2, 2);
-      g.fillStyle = "#c9a06a";
-      g.fillRect(6, 10, 4, 3);
+    pyjama: mk(64, 256, (g, w, h) => {
+      const n = 8;
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = i % 2 ? "#fff1f8" : "#cdbcff";
+        g.fillRect(0, (i / n) * h, w, h / n + 1);
+      }
+      // soft edges between stripes
+      for (let i = 0; i < n; i++) {
+        const y = (i / n) * h;
+        const gr = g.createLinearGradient(0, y - 3, 0, y + 3);
+        gr.addColorStop(0, "rgba(229,216,255,0)");
+        gr.addColorStop(0.5, "rgba(229,216,255,0.9)");
+        gr.addColorStop(1, "rgba(229,216,255,0)");
+        g.fillStyle = gr;
+        g.fillRect(0, y - 3, w, 6);
+      }
     }),
-    pigSkin: mk("#f0a5a0", 77),
-    pigFace: mk("#f0a5a0", 88, (g) => {
-      g.fillStyle = "#2b2b2b";
-      g.fillRect(3, 5, 2, 2);
-      g.fillRect(11, 5, 2, 2);
-      g.fillStyle = "#d98480";
-      g.fillRect(5, 9, 6, 4);
-      g.fillStyle = "#a85f5c";
-      g.fillRect(6, 10, 1, 2);
-      g.fillRect(9, 10, 1, 2);
+    apron: mk(256, 32, (g, w, h) => {
+      const n = 12;
+      for (let i = 0; i < n; i++) {
+        g.fillStyle = i % 2 ? "#fffafd" : "#ff9ecb";
+        g.fillRect((i / n) * w, 0, w / n + 1, h);
+      }
     }),
-    chickBody: mk("#f5f0dc", 99),
-    chickFace: mk("#f5f0dc", 111, (g) => {
-      g.fillStyle = "#2b2b2b";
-      g.fillRect(4, 6, 2, 2);
-      g.fillRect(10, 6, 2, 2);
-      g.fillStyle = "#e8912a";
-      g.fillRect(6, 9, 4, 2);
-      g.fillStyle = "#d63b2f";
-      g.fillRect(6, 0, 4, 2);
-    }),
-    bunny: mk("#e8e2da", 122, (g) => {
-      g.fillStyle = "#2b2b2b";
-      g.fillRect(4, 6, 2, 2);
-      g.fillRect(10, 6, 2, 2);
-      g.fillStyle = "#f0b8c0";
-      g.fillRect(7, 9, 2, 2);
-    }),
+    swirl: mk(256, 256, (g, w, h) => {
+      g.fillStyle = "#fffafd";
+      g.fillRect(0, 0, w, h);
+      const cols = ["#ff8fc4", "#8fd3ff", "#fff3a6", "#9eecc4"];
+      g.translate(w / 2, h / 2);
+      const arms = 8;
+      for (let a = 0; a < arms; a++) {
+        g.fillStyle = a % 2 ? "#fffafd" : cols[(a / 2) % cols.length];
+        g.beginPath();
+        g.moveTo(0, 0);
+        const a0 = (a / arms) * Math.PI * 2;
+        const a1 = ((a + 1) / arms) * Math.PI * 2;
+        const steps = 40;
+        for (let i = 0; i <= steps; i++) {
+          const r = (i / steps) * w * 0.75;
+          const tw = (i / steps) * 2.4;
+          g.lineTo(Math.cos(a0 + tw) * r, Math.sin(a0 + tw) * r);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const r = (i / steps) * w * 0.75;
+          const tw = (i / steps) * 2.4;
+          g.lineTo(Math.cos(a1 + tw) * r, Math.sin(a1 + tw) * r);
+        }
+        g.closePath();
+        g.fill();
+      }
+    }, false),
   };
 }
 
