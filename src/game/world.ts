@@ -138,11 +138,11 @@ const TIME_WRAP = Math.PI * 80;
 /**
  * How strongly the scene's sun and sky lights show on blocks (it scales
  * `material.color`). Together with WORLD_GLOW it is balanced so that, under
- * lights adding up to about 2 at noon (hemisphere ~1.1 + sun ~1.2), a sunlit
+ * lights adding up to about 3.8 at noon (hemisphere ~2.25 + sun ~1.55, see sky.ts), a sunlit
  * top face comes out as painted (~1.0) and a face in shade stays around 0.65.
  * If the scene lights get much brighter, lower this.
  */
-export const WORLD_LIGHT_GAIN = 0.8;
+export const WORLD_LIGHT_GAIN = 0.58;
 /**
  * A floor of soft light every block gives off by itself (as a share of its own
  * colour), so faces turned away from the sun stay airy and nights stay cosy

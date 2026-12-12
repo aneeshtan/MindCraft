@@ -924,7 +924,33 @@ export class Engine {
   private resetPlayer(): void {
     let bx = 8;
     let bz = 8;
-    outer: for (let r = 0; r < 12; r++) {
+    let found = false;
+    // First choice: wake up on soft grass, among the flowers and candy trees,
+    // rather than on a bare beach. Rings are walked outward so the spot stays
+    // as close to the world's origin as it can be (and the same for everyone
+    // who shares the seed).
+    for (const [soil, reach] of [[B.GRASS, 72], [B.SNOW, 40]] as const) {
+      meadow: for (let r = 0; r <= reach; r += 4) {
+        for (let dx = -r; dx <= r; dx += 4) {
+          for (let dz = -r; dz <= r; dz += 4) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+            const x = 8 + dx;
+            const z = 8 + dz;
+            const sy = this.world.surfaceY(x, z);
+            if (sy <= SEA + 1 || this.world.getBlockGen(x, sy, z) !== soil) continue;
+            const above = this.world.getBlockGen(x, sy + 1, z);
+            if (above !== B.AIR && !DECOR.has(above)) continue;
+            if (this.world.getBlockGen(x, sy + 2, z) !== B.AIR) continue;
+            bx = x;
+            bz = z;
+            found = true;
+            break meadow;
+          }
+        }
+      }
+      if (found) break;
+    }
+    outer: for (let r = 0; !found && r < 12; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           const x = 8 + dx;
