@@ -3,16 +3,11 @@ import { sfx } from "../game/audio";
 import type { FriendInfo } from "../game/engine";
 import type { NetStatus, RoomCard } from "../net/client";
 import type { Identity } from "../net/names";
-import { IconX, IconPlay, IconRotate, IconStar } from "./icons";
+import { IconX, IconPlay, IconRefresh, IconStar, IconNeedle } from "./icons";
 
-/** Little coloured square that stands in for a player, matching their body. */
+/** A little round-headed buddy that stands in for a player, in their body colour. */
 function Blob({ color, size = 18 }: { color: string; size?: number }) {
-  return (
-    <span
-      className="inline-block border-2 border-black shrink-0"
-      style={{ width: size, height: size, background: color }}
-    />
-  );
+  return <span className="mp-blob" style={{ width: size, height: size, background: color }} />;
 }
 
 /** "wss://wordcraft.ctrlaltl.com/ws" reads better as "wordcraft.ctrlaltl.com". */
@@ -31,11 +26,12 @@ const STATUS_TEXT: Record<NetStatus, string> = {
   error: "Could not connect",
 };
 
+// deep enough to read as text on a cream chip
 const STATUS_COLOR: Record<NetStatus, string> = {
-  offline: "#9aa4b4",
-  connecting: "#ffd83d",
-  online: "#7dff8a",
-  error: "#ff8a8a",
+  offline: "#9b8bb5",
+  connecting: "#e0961c",
+  online: "#27a874",
+  error: "#e0567f",
 };
 
 interface LobbyProps {
@@ -80,60 +76,60 @@ export function MultiplayerScreen(p: LobbyProps) {
   const online = p.status === "online";
 
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-3 sm:p-5" style={{ zIndex: 70, background: "rgba(6,8,16,0.82)" }}>
-      <div className="wc-panel w-full max-w-2xl p-4 sm:p-6 anim-pop relative max-h-full overflow-y-auto">
-        <button onClick={p.onClose} className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" aria-label="Close">
-          <IconX size={15} />
+    <div className="cc-veil absolute inset-0 flex items-center justify-center p-2 sm:p-5" style={{ zIndex: 70 }}>
+      <div className="wc-panel mp-panel w-full max-w-2xl p-4 sm:p-6 anim-pop relative max-h-full overflow-y-auto">
+        <button onClick={p.onClose} className="wc-btn wc-btn-soft cc-round cc-close" aria-label="Close">
+          <IconX size={18} />
         </button>
 
-        <h2 className="font-display text-2xl sm:text-3xl text-[#6ee7ff] pixel-shadow pr-10">Play with a Friend</h2>
-        <p className="text-[12px] font-bold text-white/55 mt-1">
+        <h2 className="cc-title text-[26px] sm:text-4xl pr-12">Play with a Friend</h2>
+        <p className="text-[13px] sm:text-sm cc-sub mt-1 pr-10">
           No sign-up, no passwords — just a silly name and a world to share.
         </p>
 
         {/* who you are */}
-        <div className="wc-panel mt-4 px-3.5 py-3 flex items-center gap-3" style={{ background: "rgba(12,14,22,0.9)" }}>
-          <Blob color={p.identity.color} size={26} />
+        <div className="cc-inset cc-inset-blue mt-3 sm:mt-4 px-3 py-2.5 flex items-center gap-3">
+          <span className="anim-floaty inline-flex">
+            <Blob color={p.identity.color} size={42} />
+          </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-black tracking-widest text-white/45">YOU ARE</p>
-            <p className="font-display text-lg sm:text-xl text-white pixel-shadow truncate">{p.identity.name}</p>
+            <p className="cc-label">YOU ARE</p>
+            <p className="cc-title text-xl sm:text-2xl truncate">{p.identity.name}</p>
           </div>
           <button
-            className="wc-btn px-3 py-2 text-[12px] shrink-0"
+            className="wc-btn wc-btn-pink mp-small shrink-0"
             onClick={() => {
               sfx.click();
               p.onReroll();
             }}
           >
-            <IconRotate size={15} /> New name
+            <IconRefresh size={17} /> New name
           </button>
         </div>
 
         {/* connection */}
         <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <span className="wc-panel px-2.5 py-1.5 text-[12px] font-black flex items-center gap-2" style={{ color: STATUS_COLOR[p.status] }}>
-            <span className="inline-block w-2.5 h-2.5 border-2 border-black" style={{ background: STATUS_COLOR[p.status] }} />
+          <span className="wc-chip mp-status" style={{ color: STATUS_COLOR[p.status] }}>
+            <span className={`mp-dot ${p.status === "connecting" ? "is-busy" : ""}`} />
             {STATUS_TEXT[p.status]}
           </span>
-          {p.currentCode && (
-            <span className="wc-panel px-2.5 py-1.5 text-[12px] font-black text-[#ffd83d]">In world {p.currentCode}</span>
-          )}
+          {p.currentCode && <span className="wc-chip mp-status hud-chip-treasure">In world {p.currentCode}</span>}
           {p.status === "online" && (
-            <span className="text-[11px] font-bold text-white/40 truncate max-w-[46%]">
+            <span className="text-[12px] font-bold text-cc-ink-soft truncate max-w-[46%]">
               on {prettyHost(p.serverUrl)}
               {p.customServer ? " (custom)" : ""}
             </span>
           )}
-          <button className="wc-btn px-2.5 py-1.5 text-[11px] ml-auto" onClick={() => setShowServer((s) => !s)}>
+          <button className="mp-quiet ml-auto" onClick={() => setShowServer((s) => !s)}>
             {showServer ? "Hide server" : "Change server"}
           </button>
         </div>
 
-        {p.detail && <p className="text-[12px] font-bold text-[#ffb37a] mt-2">{p.detail}</p>}
+        {p.detail && <p className="text-[13px] font-extrabold cc-warm mt-2">{p.detail}</p>}
 
         {showServer && (
-          <div className="wc-panel mt-2 px-3.5 py-3" style={{ background: "rgba(12,14,22,0.9)" }}>
-            <p className="text-[10px] font-black tracking-widest text-white/45">SERVER ADDRESS</p>
+          <div className="cc-inset mt-2 px-3.5 py-3">
+            <p className="cc-label">SERVER ADDRESS</p>
             <div className="flex gap-2 mt-1.5">
               <input
                 value={url}
@@ -142,10 +138,10 @@ export function MultiplayerScreen(p: LobbyProps) {
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
-                className="flex-1 min-w-0 bg-black/50 border-2 border-black px-3 py-2 text-sm font-bold text-white outline-none focus:border-[#6ee7ff]"
+                className="cc-input flex-1 min-w-0 px-3.5 py-2 text-[15px]"
               />
               <button
-                className="wc-btn wc-btn-blue px-3 py-2 text-sm"
+                className="wc-btn wc-btn-blue mp-small"
                 onClick={() => {
                   sfx.click();
                   p.onConnect(url);
@@ -155,22 +151,22 @@ export function MultiplayerScreen(p: LobbyProps) {
               </button>
             </div>
             <div className="flex items-center gap-2 mt-2 flex-wrap">
-              <p className="text-[11px] font-bold text-white/45 flex-1 min-w-[200px]">
+              <p className="text-[12px] font-bold text-cc-ink-soft flex-1 min-w-[200px]">
                 {p.usualServer ? (
                   <>
                     Normally there is nothing to do here — this game plays on{" "}
-                    <b className="text-white/70">{prettyHost(p.usualServer)}</b> on its own. Type an address only to use a
-                    different server, like a laptop running <b className="text-white/70">npm run play</b>.
+                    <b className="text-cc-ink">{prettyHost(p.usualServer)}</b> on its own. Type an address only to use a
+                    different server, like a laptop running <b className="text-cc-ink">npm run play</b>.
                   </>
                 ) : (
                   <>
-                    Run <b className="text-white/70">npm run play</b> on the computer — it prints the address to type here.
+                    Run <b className="text-cc-ink">npm run play</b> on the computer — it prints the address to type here.
                   </>
                 )}
               </p>
               {p.customServer && (
                 <button
-                  className="wc-btn px-2.5 py-1.5 text-[11px]"
+                  className="wc-btn wc-btn-soft mp-small"
                   onClick={() => {
                     sfx.click();
                     setUrl("");
@@ -185,49 +181,50 @@ export function MultiplayerScreen(p: LobbyProps) {
         )}
 
         {/* worlds */}
-        <div className="mt-4">
-          <div className="flex items-center justify-between">
-            <p className="font-display text-sm text-[#ffd83d] pixel-shadow flex items-center gap-2">
-              <IconStar size={15} /> Worlds you can join
+        <div className="mt-3 sm:mt-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="cc-title text-lg flex items-center gap-2">
+              <IconStar size={18} className="text-[#ffc23d]" /> Worlds you can join
             </p>
             <button
-              className="wc-btn px-2.5 py-1.5 text-[11px]"
+              className="wc-btn wc-btn-soft mp-small"
               disabled={!online}
               onClick={() => {
                 sfx.click();
                 p.onRefresh();
               }}
             >
-              <IconRotate size={13} /> Refresh
+              <IconRefresh size={15} /> Refresh
             </button>
           </div>
 
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
             {p.rooms.map((r) => (
               <button
                 key={r.code}
-                className="wc-btn text-left px-3 py-3 flex items-center gap-3"
+                className="wc-btn wc-btn-soft mp-room"
                 onClick={() => {
                   sfx.click();
                   p.onJoin(r.code);
                 }}
               >
-                <span className="font-display text-xl text-[#ffd83d] pixel-shadow">{r.code}</span>
+                <span className="mp-code">{r.code}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block font-display text-[13px] text-white truncate">{r.name}</span>
-                  <span className="block text-[11px] font-bold text-white/55">
+                  <span className="block cc-title text-[16px] truncate">{r.name}</span>
+                  <span className="block text-[12px] font-extrabold text-cc-ink-soft font-sans">
                     {r.waiting ? "waiting for players" : `${r.players} playing`} · day {r.day}
                   </span>
                 </span>
+                <span className="mp-go">JOIN</span>
               </button>
             ))}
             {online && p.rooms.length === 0 && (
-              <p className="text-[12px] font-bold text-white/45 sm:col-span-2 py-2">
+              <p className="cc-inset cc-inset-dashed text-[13px] cc-sub sm:col-span-2 px-3.5 py-3">
                 Nobody has opened a world yet. Tap “Open My World” below and read your code out loud!
               </p>
             )}
             {!online && (
-              <p className="text-[12px] font-bold text-white/45 sm:col-span-2 py-2">
+              <p className="cc-inset cc-inset-dashed text-[13px] cc-sub sm:col-span-2 px-3.5 py-3">
                 Connect to a server to see the worlds your family has open.
               </p>
             )}
@@ -235,16 +232,16 @@ export function MultiplayerScreen(p: LobbyProps) {
         </div>
 
         {/* host + code entry */}
-        <div className="mt-4 flex flex-col sm:flex-row gap-2 sm:items-stretch">
+        <div className="mt-3 sm:mt-4 flex flex-col sm:flex-row gap-3 sm:items-stretch">
           <button
-            className="wc-btn wc-btn-green py-3 px-4 text-lg flex-1"
+            className="wc-btn wc-btn-green mp-host flex-1"
             disabled={!online}
             onClick={() => {
               sfx.click();
               p.onHost();
             }}
           >
-            <IconPlay size={20} /> Open My World
+            <IconPlay size={22} /> Open My World
           </button>
           <div className="flex gap-2 flex-1">
             <input
@@ -254,10 +251,10 @@ export function MultiplayerScreen(p: LobbyProps) {
               autoCapitalize="characters"
               autoCorrect="off"
               spellCheck={false}
-              className="w-full min-w-0 bg-black/50 border-2 border-black px-3 py-2 font-display text-2xl tracking-[0.4em] text-center text-[#ffd83d] outline-none focus:border-[#6ee7ff]"
+              className="cc-input mp-code-input w-full min-w-0"
             />
             <button
-              className="wc-btn wc-btn-blue px-4 text-sm shrink-0"
+              className="wc-btn wc-btn-blue mp-join shrink-0"
               disabled={!online || code.length !== 4}
               onClick={() => {
                 sfx.click();
@@ -269,7 +266,7 @@ export function MultiplayerScreen(p: LobbyProps) {
           </div>
         </div>
 
-        <p className="text-[11px] font-bold text-white/40 mt-3">
+        <p className="text-[12px] font-bold text-cc-ink-soft mt-3">
           Opening your world shares the world you have been building. Your words, stars and awards always stay
           private on this device.
         </p>
@@ -296,18 +293,18 @@ export function FriendsBar({
   }, [cooldown]);
 
   return (
-    /* Left edge, mid-height: clear of the hearts above and the joystick below. */
-    <div className="absolute left-0 top-[46%] -translate-y-1/2 p-2 sm:p-3 flex flex-col gap-1.5 items-start pointer-events-auto" style={{ zIndex: 24 }}>
+    /* iPad: down the left edge under the hearts. Phone: a row under the quest banner (see hud.css). */
+    <div className="mp-friends" style={{ zIndex: 24 }}>
       {friends.length === 0 ? (
-        <span className="wc-panel px-2.5 py-1.5 font-display text-[12px] text-[#6ee7ff] pixel-shadow">
+        <span className="wc-chip mp-friend mp-waiting">
+          <span className="mp-dot is-busy" style={{ color: "#4aa8ee" }} />
           World {code} · waiting for a friend
         </span>
       ) : (
         friends.slice(0, 4).map((f) => (
           <button
             key={f.id}
-            className="wc-panel px-2.5 py-1.5 flex items-center gap-2 hover:brightness-125 active:translate-y-[2px]"
-            style={{ background: "rgba(10,12,18,0.86)" }}
+            className="wc-chip mp-friend"
             onClick={() => {
               if (cooldown > 0) return;
               sfx.click();
@@ -316,19 +313,14 @@ export function FriendsBar({
             }}
             aria-label={`Go to ${f.name}`}
           >
-            <Blob color={f.color} />
-            {/* arrow points the way to turn to face them */}
-            <span
-              className="inline-block text-[13px] leading-none"
-              style={{ transform: `rotate(${-f.bearing}rad)`, color: f.color }}
-            >
-              ▲
+            <Blob color={f.color} size={26} />
+            {/* needle points the way to turn to face them */}
+            <span className="hud-needle" style={{ transform: `rotate(${-f.bearing}rad)`, color: f.color }}>
+              <IconNeedle size={13} />
             </span>
-            <span className="font-display text-[12px] text-white pixel-shadow max-w-[130px] truncate">{f.name}</span>
-            <span className="text-[11px] font-black text-white/60">{Math.round(f.dist)}m</span>
-            <span className="text-[10px] font-black tracking-wider" style={{ color: cooldown > 0 ? "#9aa4b4" : "#7dff8a" }}>
-              {cooldown > 0 ? `${cooldown}s` : "GO"}
-            </span>
+            <span className="mp-name font-display max-w-[130px] truncate">{f.name}</span>
+            <span className="text-[12px] font-black text-cc-ink-soft">{Math.round(f.dist)}m</span>
+            <span className={`mp-go ${cooldown > 0 ? "is-wait" : ""}`}>{cooldown > 0 ? `${cooldown}s` : "GO"}</span>
           </button>
         ))
       )}

@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Engine } from "../game/engine";
 import {
   getTodaySet, recordWord, recordSentence, WORDS, type DailyWord, type SentenceDef, type TodaySet, type Achievement, loadStats,
 } from "../game/words";
 import { speak, stopSpeak, sfx } from "../game/audio";
-import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconChest } from "./icons";
+import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconLock, IconSparkle } from "./icons";
 import { Confetti } from "./Screens";
 import { isNative } from "../native/platform";
 import { listenNative, nativeSpeechAvailable } from "../native/speech";
@@ -204,19 +204,47 @@ const PHONEME: Record<string, string> = {
 };
 
 /** Speaks each letter's sound in turn, then the whole word — a "sound it out" pass. */
-function soundOutWord(word: string, onDone: () => void): void {
+function soundOutWord(word: string, onDone: () => void, onLetter?: (i: number) => void): void {
   const letters = word.replace(/[^a-z]/gi, "").toLowerCase().split("");
   let i = 0;
   const next = () => {
     if (i >= letters.length) {
+      onLetter?.(-1);
       speak(word, { rate: 0.7, onend: onDone });
       return;
     }
     const ch = letters[i];
+    onLetter?.(i);
     i++;
     speak(PHONEME[ch] ?? ch, { rate: 0.65, onend: () => window.setTimeout(next, 120) });
   };
   next();
+}
+
+const LETTER_COLORS = ["#ff6fae", "#4aa8ee", "#2fb37f", "#f09a1a", "#9b7bf0"];
+const BURST_COLORS = ["#ffc23d", "#ff8fc7", "#6cbdf7", "#5fdca6", "#b79cf7"];
+
+/** A ring of stars and sparkles that pops out from the centre of its (relative) parent. */
+export function Burst({ n = 10 }: { n?: number }) {
+  return (
+    <span className="cc-burst" aria-hidden="true">
+      {Array.from({ length: n }).map((_, i) => (
+        <i
+          key={i}
+          style={
+            {
+              "--a": `${(360 / n) * i + (i % 2) * 9}deg`,
+              "--d": `${78 + (i % 3) * 26}px`,
+              "--dl": `${(i % 4) * 0.035}s`,
+              color: BURST_COLORS[i % BURST_COLORS.length],
+            } as CSSProperties
+          }
+        >
+          {i % 2 ? <IconSparkle size={20} /> : <IconStar size={22} />}
+        </i>
+      ))}
+    </span>
+  );
 }
 
 // ---------- word card (Listen -> Say) ----------
@@ -250,6 +278,12 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   // ---- warm-up: tap the matching picture before the harder Listen -> Say challenge ----
   const [phase, setPhase] = useState<"match" | "learn">("match");
   const [matchWrong, setMatchWrong] = useState<string | null>(null);
+  // purely cosmetic: the right tile glows before the card moves on, a miss
+  // earns a kind word, and `wobble` replays the gentle "try again" shimmy
+  const [matchRight, setMatchRight] = useState(false);
+  const [misses, setMisses] = useState(0);
+  const [wobble, setWobble] = useState(0);
+  const [hot, setHot] = useState(-1);
   const options = useMemo(() => {
     const seen = new Set([emoji]);
     const decoys: string[] = [];
@@ -267,9 +301,11 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
     if (opt === emoji) {
       sfx.ding();
       setMatchWrong(null);
+      setMatchRight(true);
       window.setTimeout(() => setPhase("learn"), 500);
     } else {
       sfx.wordFail();
+      setMisses((n) => n + 1);
       setMatchWrong(opt);
       window.setTimeout(() => setMatchWrong(null), 500);
     }
@@ -280,7 +316,14 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
     stopSpeak();
     sfx.pop();
     setSounding(true);
-    soundOutWord(word, () => setSounding(false));
+    soundOutWord(
+      word,
+      () => {
+        setSounding(false);
+        setHot(-1);
+      },
+      setHot
+    );
   };
 
   const listen = () => {
@@ -343,6 +386,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
           window.setTimeout(() => onResult(true), 900);
         } else {
           setTries((n) => n + 1);
+          setWobble((n) => n + 1);
           setStatus("retry");
           sfx.wordFail();
         }
@@ -359,6 +403,7 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
     if (scrambled[idx].ch !== letters[taps.length]) {
       sfx.wordFail();
       setTaps([]);
+      setWobble((n) => n + 1);
       return;
     }
     sfx.pop();
@@ -372,118 +417,170 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   };
 
   const words = word.split(" ");
+  const won = status === "success";
+  // running index over letters only, so the bounce-in order and the
+  // sound-it-out highlight line up across spaces and punctuation
+  let letterIdx = -1;
   return (
-    <div className="wc-panel p-5 w-full max-w-md anim-pop relative text-center">
+    <div className="wc-panel lp-card p-4 sm:p-5 w-full max-w-md anim-pop relative text-center">
       {onClose && (
-        <button className="absolute top-2 right-2 wc-btn px-2 py-1.5" onClick={onClose} aria-label="Close">
-          <IconX size={14} />
+        <button className="wc-btn wc-btn-soft cc-round cc-close" onClick={onClose} aria-label="Close">
+          <IconX size={18} />
         </button>
       )}
-      {title && <p className="font-display text-sm text-[#6ee7ff] pixel-shadow mb-1">{title}</p>}
+      <header className="lp-head">
+        {title && <p className={`cc-ribbon ${phase === "match" ? "cc-ribbon-blue" : ""}`}>{title}</p>}
+        <ol className="lp-steps" aria-hidden="true">
+          <li className={phase === "match" ? "is-on" : "is-done"} />
+          <li className={phase === "match" ? "" : won ? "is-done" : "is-on"} />
+          <li className={won ? "is-done" : ""} />
+        </ol>
+      </header>
       {phase === "match" ? (
-        <>
-          <div className="text-6xl leading-none anim-floaty">🔊</div>
-          <p className="mt-3 font-extrabold text-white/85">Which picture is it?</p>
-          <button className="wc-btn wc-btn-blue mt-2 px-3 py-1.5 text-xs" onClick={() => speak(word)}>
-            <IconSpeaker size={14} /> Hear it again
+        <section className="lp-match">
+          <p className="cc-title lp-q">Which picture is it?</p>
+          <button className="wc-btn wc-btn-blue lp-hear anim-soft-pulse" onClick={() => speak(word)}>
+            <IconSpeaker size={22} /> Hear it again
           </button>
-          <div className="mt-4 flex items-center justify-center gap-3">
+          <section className="lp-pics">
             {options.map((opt, i) => (
               <button
                 key={i}
                 onClick={() => tapOption(opt)}
-                className="wc-btn w-20 h-20 text-4xl p-0! transition-transform active:scale-90"
-                style={matchWrong === opt ? { outline: "3px solid #ff6a6a", outlineOffset: 2 } : undefined}
+                className={`lp-pic ${matchWrong === opt ? "is-wrong" : ""} ${matchRight && opt === emoji ? "is-right" : ""}`}
+                style={{ "--i": i } as CSSProperties}
                 aria-label="Picture option"
               >
                 {opt}
+                {matchRight && opt === emoji && <Burst n={8} />}
               </button>
             ))}
-          </div>
-        </>
+          </section>
+          <p className="lp-note">
+            {matchRight ? (
+              <b className="cc-good">Yes! You found it!</b>
+            ) : misses > 0 ? (
+              <b className="cc-warm">Good try! Listen and pick again.</b>
+            ) : (
+              "Listen, then tap the picture."
+            )}
+          </p>
+        </section>
       ) : (
-        <>
-          <div className="text-6xl leading-none anim-floaty">{emoji}</div>
-          <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
-            {words.map((w, i) => (
-              <span key={i} className="font-display text-3xl sm:text-4xl text-[#ffd83d] pixel-shadow uppercase tracking-wide">
-                {w}
-              </span>
-            ))}
-          </div>
-
-          {status === "success" ? (
-            <div className="mt-4 anim-pop">
-              <p className="font-display text-2xl text-[#7dff8a] pixel-shadow">Great job!</p>
-              <div className="flex justify-center gap-1 mt-2">
-                {[0, 1, 2].map((i) => (
-                  <IconStar key={i} size={26} className="text-[#ffd83d]" />
-                ))}
-              </div>
+        <section className="lp-learn">
+          <section className="lp-left">
+            <div key={`${won}-${wobble}`} className={`lp-hero ${won ? "is-win" : ""} ${!won && wobble > 0 ? "anim-wobble" : ""}`}>
+              <b>{emoji}</b>
+              {won && <Burst n={12} />}
             </div>
+            <p className="lp-wordline">
+              {words.map((w, i) => (
+                <span key={i} className="lp-word">
+                  {w.split("").map((ch, ci) => {
+                    const isLetter = /[a-z]/i.test(ch);
+                    if (isLetter) letterIdx++;
+                    const li = letterIdx;
+                    return (
+                      <span
+                        key={ci}
+                        className={isLetter && hot === li ? "is-hot" : ""}
+                        style={{ "--i": li, "--lc": LETTER_COLORS[Math.max(0, li) % LETTER_COLORS.length] } as CSSProperties}
+                      >
+                        {ch}
+                      </span>
+                    );
+                  })}
+                </span>
+              ))}
+            </p>
+          </section>
+
+          {won ? (
+            <section className="lp-right lp-won anim-pop">
+              <p className="lp-cheer">Great job!</p>
+              <p className="lp-win-stars">
+                {[0, 1, 2].map((i) => (
+                  <b key={i} style={{ "--i": i } as CSSProperties}>
+                    <IconStar size={i === 1 ? 46 : 38} />
+                  </b>
+                ))}
+              </p>
+            </section>
           ) : (
-            <>
-              <button className="wc-btn wc-btn-blue w-full py-3 mt-4 text-lg" onClick={listen}>
-                <IconSpeaker size={22} /> Listen
-              </button>
-              <button className="wc-btn w-full py-2 mt-2 text-sm" disabled={sounding} onClick={soundOut}>
-                🔤 {sounding ? "Sounding it out…" : "Sound it out"}
-              </button>
-              <p className="mt-3 font-extrabold text-white/85">
+            <section className="lp-right">
+              <p className="lp-hearrow">
+                <button className="wc-btn wc-btn-blue lp-listen" onClick={listen}>
+                  <IconSpeaker size={24} /> Listen
+                </button>
+                <button className="wc-btn wc-btn-sun lp-sound" disabled={sounding} onClick={soundOut}>
+                  <b className="lp-abc">abc</b> {sounding ? "Sounding it out…" : "Sound it out"}
+                </button>
+              </p>
+              <p key={status} className="lp-prompt anim-fade-up">
                 {status === "retry" ? (
-                  <span className="text-[#ffb37a]">So close! Tap the mic and try again.</span>
+                  <b className="cc-warm">So close! Tap the mic and try again.</b>
                 ) : status === "quiet" ? (
-                  <span className="text-[#ffb37a]">I didn’t hear that — tap the mic and say it loud!</span>
+                  <b className="cc-warm">I didn’t hear that — tap the mic and say it loud!</b>
                 ) : status === "listening" ? (
-                  <span className="text-[#7dff8a]">Listening… say “{word}”</span>
+                  <b className="cc-good">
+                    <i className="lp-bars" aria-hidden="true"><i /><i /><i /><i /></i>
+                    Listening… say “{word}”
+                  </b>
                 ) : micBlocked ? (
-                  <span className="text-[#ffb37a]">The microphone is off — tap the letters instead!</span>
+                  <b className="cc-warm">The microphone is off — tap the letters instead!</b>
                 ) : (
-                  <>Your turn! Say <span className="text-[#ffd83d]">“{word}”</span></>
+                  <>Your turn! Say <em>“{word}”</em></>
                 )}
               </p>
-              {status === "listening" && partial && (
-                <p className="mt-1 text-[11px] font-bold text-white/50 italic truncate">“{partial}”</p>
-              )}
+              {status === "listening" && partial && <p className="lp-heard">“{partial}”</p>}
               {sr && (
-                <button
-                  className={`wc-btn wc-btn-green rounded-full w-20 h-20 mt-3 p-0! ${status === "listening" ? "anim-mic" : ""}`}
-                  onClick={status === "listening" ? undefined : startListening}
-                  aria-label="Say the word"
-                >
-                  <IconMic size={34} />
-                </button>
+                <div className={`lp-mic-wrap ${status === "listening" ? "is-live" : status !== "listen" ? "is-ready" : ""}`}>
+                  <button
+                    className={`wc-btn wc-btn-green lp-mic ${status === "listening" ? "is-live" : status === "say" ? "anim-wiggle" : ""}`}
+                    onClick={status === "listening" ? undefined : startListening}
+                    aria-label="Say the word"
+                  >
+                    <IconMic size={42} />
+                  </button>
+                </div>
               )}
               {showLetters && (
-                <div className="mt-3">
-                  <p className="text-xs font-bold text-white/60 mb-2">Or tap the letters in order:</p>
-                  <div className="flex justify-center gap-1.5 flex-wrap">
+                <section className="lp-letters">
+                  <p className="cc-sub lp-or">Or tap the letters in order:</p>
+                  <p key={`s${wobble}`} className={`lp-slots ${wobble > 0 && taps.length === 0 ? "anim-wobble" : ""}`} aria-hidden="true">
+                    {letters.map((ch, i) => (
+                      <span key={i} className={i < taps.length ? "is-full" : i === taps.length ? "is-next" : ""}>
+                        {i < taps.length ? ch : ""}
+                      </span>
+                    ))}
+                  </p>
+                  <p className="lp-tiles">
                     {scrambled.map((l, i) => {
                       const orderUsed = taps.includes(i);
                       return (
                         <button
                           key={i}
                           onClick={() => tapLetter(i)}
-                          className="wc-btn w-10 h-10 p-0! text-lg"
-                          style={{ opacity: orderUsed ? 0.35 : 1 }}
+                          className="lp-tile"
+                          style={{ "--i": i } as CSSProperties}
                           disabled={orderUsed}
                         >
                           {l.ch}
                         </button>
                       );
                     })}
-                  </div>
-                  <button className="mt-3 text-[11px] font-bold text-white/50 underline" onClick={() => onResult(true)}>
+                  </p>
+                  <button className="lp-link" onClick={() => onResult(true)}>
                     Grown-up here? Tap if they said it
                   </button>
-                </div>
+                </section>
               )}
               {sr && !showLetters && status === "say" && (
-                <p className="mt-2 text-[11px] font-bold text-white/45">No microphone? Ask a grown-up to help.</p>
+                <p className="lp-fine">No microphone? Ask a grown-up to help.</p>
               )}
-            </>
+            </section>
           )}
-        </>
+        </section>
       )}
     </div>
   );
@@ -498,6 +595,13 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
   const handleRef = useRef<ListenHandle | null>(null);
   const ivRef = useRef<number | null>(null);
   const sr = speechSupported();
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // on a phone the bonus sentence unlocks below the fold — bring it into view
+  useEffect(() => {
+    const t = window.setTimeout(() => rootRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), 450);
+    return () => window.clearTimeout(t);
+  }, []);
 
   useEffect(
     () => () => {
@@ -580,52 +684,43 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
   };
 
   return (
-    <div className="wc-panel p-4 w-full text-center" style={{ background: "rgba(20,26,46,0.95)" }}>
-      <p className="font-display text-sm text-[#6ee7ff] pixel-shadow flex items-center justify-center gap-2">
-        <IconSpeaker size={15} /> Sentence time!
+    <div ref={rootRef} className="cc-inset cc-inset-blue p-4 w-full text-center">
+      <p className="cc-ribbon cc-ribbon-blue">
+        <IconSpeaker size={16} /> Sentence time!
       </p>
-      <div className="mt-2 text-3xl">{sentence.emoji}</div>
-      <p className="mt-2 font-display text-xl sm:text-2xl leading-relaxed">
+      <div className={`mt-2 text-5xl leading-none ${status === "success" ? "anim-pop" : ""}`}>{sentence.emoji}</div>
+      <p className="lp-sentence mt-2">
         {words.map((w, i) => (
-          <span
-            key={i}
-            onClick={() => hearWord(w)}
-            className="inline-block mx-1 px-1 transition-all duration-150 cursor-pointer"
-            style={{
-              color: i === highlight ? "#10131a" : "#fff",
-              background: i === highlight ? "#ffd83d" : "transparent",
-              transform: i === highlight ? "scale(1.15)" : "scale(1)",
-            }}
-          >
+          <span key={i} onClick={() => hearWord(w)} className={i === highlight ? "is-hot" : ""}>
             {w}
           </span>
         ))}
       </p>
-      <p className="mt-1 text-[10px] font-bold text-white/40">Tap a word to hear just that one.</p>
+      <p className="mt-1 text-[12px] cc-sub">Tap a word to hear just that one.</p>
       {status === "success" ? (
-        <p className="mt-3 font-display text-xl text-[#7dff8a] pixel-shadow anim-pop">Amazing speaking!</p>
+        <p className="mt-3 lp-cheer anim-pop">Amazing speaking!</p>
       ) : (
         <>
           {(status === "retry" || status === "quiet") && (
-            <p className="mt-2 text-[12px] font-extrabold text-[#ffb37a]">
+            <p key={status + tries} className="mt-2 text-[14px] font-extrabold cc-warm anim-fade-up">
               {status === "quiet" ? "I didn’t hear that — tap “Say it” and speak up!" : "Good try! Tap “Say it” to go again."}
             </p>
           )}
-          <div className="mt-3 flex items-center justify-center gap-2 flex-wrap">
-            <button className="wc-btn wc-btn-blue px-3 py-2 text-sm" onClick={read}>
-              <IconSpeaker size={16} /> {status === "reading" ? "Reading…" : "Hear it"}
+          <div className="mt-3 flex items-center justify-center gap-2.5 flex-wrap">
+            <button className="wc-btn wc-btn-blue lp-sbtn" onClick={read}>
+              <IconSpeaker size={20} /> {status === "reading" ? "Reading…" : "Hear it"}
             </button>
             {status !== "reading" && sr && (
               <button
-                className={`wc-btn wc-btn-green px-3 py-2 text-sm ${status === "listening" ? "anim-mic" : ""}`}
+                className={`wc-btn lp-sbtn ${status === "listening" ? "wc-btn-pink anim-mic" : "wc-btn-green"} ${status === "say" ? "anim-soft-pulse" : ""}`}
                 onClick={status === "listening" ? undefined : listen}
               >
-                <IconMic size={16} /> {status === "listening" ? "Listening…" : "Say it"}
+                <IconMic size={20} /> {status === "listening" ? "Listening…" : "Say it"}
               </button>
             )}
             {status !== "reading" && (!sr || tries >= 3) && (
-              <button className="wc-btn wc-btn-green px-3 py-2 text-sm" onClick={() => onResult(true)}>
-                <IconCheck size={16} /> They said it!
+              <button className="wc-btn wc-btn-sun lp-sbtn" onClick={() => onResult(true)}>
+                <IconCheck size={20} /> They said it!
               </button>
             )}
           </div>
@@ -681,8 +776,9 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
 
   const activeWord: DailyWord | null = active !== null ? today.words[active] : null;
 
+  const nextIdx = news.findIndex((d) => !d.done);
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-3" style={{ zIndex: 60, background: "rgba(6,8,16,0.7)" }}>
+    <div className="cc-veil absolute inset-0 flex items-center justify-center p-2 sm:p-3" style={{ zIndex: 60 }}>
       {celebrated && <Confetti n={60} />}
       {activeWord ? (
         <SayWordCard
@@ -694,30 +790,33 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
           onClose={() => setActive(null)}
         />
       ) : (
-        <div className="wc-panel w-full max-w-lg p-4 sm:p-5 anim-pop max-h-[92vh] overflow-y-auto">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">Daily Word Quest</h2>
-              <p className="text-xs font-bold text-white/60 mt-0.5">Listen, then say each word out loud!</p>
-            </div>
-            <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Back to game">
-              <IconX size={15} />
-            </button>
+        <div className={`wc-panel lp-quest w-full max-w-xl p-4 sm:p-5 anim-pop relative ${allDone ? "is-alldone" : ""}`}>
+          <button className="wc-btn wc-btn-soft cc-round cc-close" onClick={onClose} aria-label="Back to game">
+            <IconX size={18} />
+          </button>
+          <div className="pr-12">
+            <h2 className="cc-title text-[26px] sm:text-3xl">Daily Word Quest</h2>
+            <p className="text-sm cc-sub mt-0.5">Listen, then say each word out loud!</p>
           </div>
 
           {/* progress stars */}
-          <div className="mt-3 flex items-center gap-1.5">
-            {news.map((d, i) => (
-              <span key={i} className={d.done ? "" : "opacity-30"}>
-                <IconStar size={26} className={d.done ? "text-[#ffd83d]" : "text-white"} />
-              </span>
-            ))}
-            <span className="ml-2 font-display text-sm text-white/80 pixel-shadow">{done}/{total}</span>
+          <div className="mt-3 flex items-center gap-2.5">
+            <div className="flex items-center gap-0.5">
+              {news.map((d, i) => (
+                <span key={i} className={`lp-qstar ${d.done ? "is-on" : ""}`}>
+                  <IconStar size={28} />
+                </span>
+              ))}
+            </div>
+            <div className="lp-track flex-1">
+              <i style={{ width: `${total ? (done / total) * 100 : 0}%`, opacity: done ? 1 : 0 }} />
+            </div>
+            <span className="cc-title text-lg">{done}/{total}</span>
           </div>
 
           {/* today's words */}
-          <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {news.map((d) => {
+          <div className="lp-wordgrid mt-4">
+            {news.map((d, i) => {
               const idx = today.words.indexOf(d);
               return (
                 <button
@@ -726,14 +825,14 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
                     sfx.click();
                     setActive(idx);
                   }}
-                  className="wc-panel p-2.5 text-center transition-transform hover:scale-[1.04] active:scale-95"
-                  style={{ background: d.done ? "rgba(46,90,26,0.9)" : "rgba(30,34,48,0.9)" }}
+                  className={`lp-wordtile ${d.done ? "is-done" : ""}`}
+                  style={{ "--i": i } as CSSProperties}
                 >
-                  <div className="text-3xl">{d.word.emoji}</div>
-                  <div className="font-display text-sm mt-1 pixel-shadow uppercase">{d.word.w}</div>
-                  <div className="mt-1 flex justify-center">
-                    {d.done ? <IconCheck size={16} className="text-[#7dff8a]" /> : <IconSpeaker size={16} className="text-[#6ee7ff]" />}
-                  </div>
+                  <div className={`lp-emoji ${i === nextIdx ? "anim-wiggle" : ""}`}>{d.word.emoji}</div>
+                  <div className="lp-name">{d.word.w}</div>
+                  <i className={`lp-tick ${d.done ? "" : "is-todo"}`}>
+                    {d.done ? <IconCheck size={16} /> : <IconSpeaker size={15} />}
+                  </i>
                 </button>
               );
             })}
@@ -742,8 +841,8 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
           {/* review words (spaced repetition) */}
           {reviews.length > 0 && (
             <div className="mt-4">
-              <p className="font-display text-sm text-[#6ee7ff] pixel-shadow">Memory Boosters</p>
-              <div className="mt-1.5 flex gap-2 flex-wrap">
+              <p className="cc-title text-base">Memory Boosters</p>
+              <div className="mt-2 flex gap-2 flex-wrap">
                 {reviews.map((d) => (
                   <button
                     key={d.word.w}
@@ -751,10 +850,10 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
                       sfx.click();
                       setActive(today.words.indexOf(d));
                     }}
-                    className="wc-btn px-3 py-2 text-xs"
+                    className={`wc-btn lp-review ${d.done ? "wc-btn-green" : "wc-btn-soft"}`}
                   >
-                    <span className="text-base">{d.word.emoji}</span> {d.word.w}
-                    {d.done && <IconCheck size={13} className="text-[#7dff8a]" />}
+                    <span className="text-xl leading-none">{d.word.emoji}</span> {d.word.w}
+                    {d.done && <IconCheck size={15} />}
                   </button>
                 ))}
               </div>
@@ -765,9 +864,11 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
           <div className="mt-4">
             {allDone ? (
               today.sentenceDone ? (
-                <div className="wc-panel p-3 text-center" style={{ background: "rgba(46,90,26,0.9)" }}>
-                  <p className="font-display text-lg text-[#ffd83d] pixel-shadow">Quest complete! You are a word star!</p>
-                  <p className="text-xs font-bold text-white/70 mt-1">Keep exploring — word chests are hiding out there.</p>
+                <div className="cc-inset cc-inset-mint p-3.5 text-center">
+                  <p className="cc-title text-xl flex items-center justify-center gap-2">
+                    <IconStar size={22} className="text-[#ffc23d]" /> Quest complete! You are a word star!
+                  </p>
+                  <p className="text-sm cc-sub mt-1">Keep exploring — word chests are hiding out there.</p>
                 </div>
               ) : (
                 <SentenceCard
@@ -782,8 +883,11 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
                 />
               )
             ) : (
-              <div className="wc-panel p-3 text-center opacity-80" style={{ background: "rgba(20,22,32,0.9)" }}>
-                <p className="text-xs font-bold text-white/60">
+              <div className="cc-inset cc-inset-dashed px-3.5 py-3 flex items-center justify-center gap-2.5">
+                <span className="lp-lock">
+                  <IconLock size={16} />
+                </span>
+                <p className="text-sm cc-sub text-left">
                   Finish your {total} words to unlock the bonus sentence!
                 </p>
               </div>
@@ -792,17 +896,14 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
 
           {celebrated && (
             <div className="mt-3 text-center anim-pop">
-              <p className="font-display text-lg text-[#ffd83d] pixel-shadow flex items-center justify-center gap-2">
-                <IconTrophy size={20} /> 5 words today — amazing!
+              <p className="cc-title text-xl flex items-center justify-center gap-2">
+                <IconTrophy size={24} /> 5 words today — amazing!
               </p>
-              <p className="text-xs font-bold text-white/65 mt-1">Check your Awards for shiny new prizes!</p>
+              <p className="text-sm cc-sub mt-1">Check your Awards for shiny new prizes!</p>
             </div>
           )}
         </div>
       )}
-      <div className="hidden">
-        <IconChest size={1} />
-      </div>
     </div>
   );
 }

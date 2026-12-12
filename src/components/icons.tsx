@@ -1,5 +1,14 @@
 import type { ReactNode, SVGProps } from "react";
 
+/**
+ * The Cotton Candy icon set: chunky, round, friendly.
+ *
+ * Two families share one 24px grid and one stroke weight:
+ *  - glyphs  (pause, book, mic…) are solid `currentColor` shapes, so they take
+ *    the colour of whatever button or label they sit in;
+ *  - candies (heart, trophy, gem…) carry their own pastel fill and a slightly
+ *    deeper outline of the same hue — never black.
+ */
 interface IconProps extends SVGProps<SVGSVGElement> {
   size?: number;
 }
@@ -12,7 +21,7 @@ function Svg({ size = 18, children, ...rest }: IconProps & { children: ReactNode
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={2.4}
+      strokeWidth={2.6}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -23,224 +32,343 @@ function Svg({ size = 18, children, ...rest }: IconProps & { children: ReactNode
   );
 }
 
+const HEART_D =
+  "M12 20.3c-.5 0-1-.2-1.4-.5C7 16.9 3.2 13.6 3.2 9.5c0-2.8 2.1-5 4.7-5 1.6 0 3.1.9 4.1 2.3 1-1.4 2.5-2.3 4.1-2.3 2.6 0 4.700 2.2 4.700 5 0 4.100-3.800 7.400-7.400 10.300-.400.300-.900.500-1.400.500z";
+
+/**
+ * Health heart. The test-suite counts hearts by their `fill` attribute
+ * (#e8342c full, rgba(0,0,0,0.45) empty), so those stay on the path; hud.css
+ * repaints them in candy colours through the `ic-heart-*` classes.
+ */
 export const IconHeart = ({ size = 18, empty = false, ...rest }: IconProps & { empty?: boolean }) => (
   <Svg size={size} {...rest}>
+    <path className="ic-sticker" d={HEART_D} fill="#fff" stroke="#fff" strokeWidth={3.4} />
     <path
-      d="M12 21s-8-4.9-10-10C.7 7 3 3.5 6.8 3.5c2.4 0 4.1 1.5 5.2 3 1.1-1.5 2.8-3 5.2-3C21 3.5 23.3 7 22 11c-2 5.1-10 10-10 10z"
+      className={empty ? "ic-heart-empty" : "ic-heart-full"}
+      d={HEART_D}
       fill={empty ? "rgba(0,0,0,0.45)" : "#e8342c"}
-      stroke={empty ? "#5a1512" : "#7a0f0b"}
-      strokeWidth={1.6}
+      stroke="none"
     />
+    {!empty && (
+      <ellipse cx="8.2" cy="8.7" rx="2.1" ry="1.35" transform="rotate(-32 8.2 8.7)" fill="#fff" opacity="0.8" stroke="none" />
+    )}
   </Svg>
 );
 
 export const IconSun = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <circle cx="12" cy="12" r="4.5" fill="#ffd83d" stroke="#c9992a" strokeWidth={1.5} />
-    <path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.5 4.5l1.8 1.8M17.7 17.7l1.8 1.8M19.5 4.5l-1.8 1.8M6.3 17.7l-1.8 1.8" stroke="#ffd83d" />
+    <path
+      d="M12 2.6v2M12 19.4v2M2.600 12h2M19.400 12h2M5.400 5.400l1.400 1.400M17.200 17.200l1.400 1.400M18.600 5.400l-1.400 1.400M6.800 17.200l-1.400 1.400"
+      stroke="#ffb02e"
+      strokeWidth={2.4}
+    />
+    <circle cx="12" cy="12" r="5" fill="#ffd35c" stroke="#f5a623" strokeWidth={1.6} />
+    <ellipse cx="10.300" cy="10.200" rx="1.500" ry="1" transform="rotate(-30 10.300 10.200)" fill="#fff" opacity="0.75" stroke="none" />
   </Svg>
 );
 
 export const IconMoon = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M20 13.5A8.5 8.5 0 0 1 10.5 4 8.5 8.5 0 1 0 20 13.5z" fill="#dfe6f5" stroke="#8fa0c8" strokeWidth={1.5} />
+    <path d="M19.500 14.200A8 8 0 0 1 9.800 4.500a8 8 0 1 0 9.700 9.700z" fill="#d9c8ff" stroke="#9b7bf0" strokeWidth={1.7} />
+    <path d="M17.500 4.200l.6 1.500 1.500.6-1.500.6-.6 1.500-.6-1.500-1.500-.6 1.500-.6z" fill="#ffd35c" stroke="#ffd35c" strokeWidth={0.8} />
   </Svg>
 );
 
 export const IconStar = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
     <path
-      d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"
+      d="M12 3.600l2.400 5.100 5.600.7-4.100 3.900 1 5.500L12 16.100l-4.900 2.700 1-5.500L4 9.400l5.600-.7z"
       fill="currentColor"
-      stroke="rgba(0,0,0,0.35)"
-      strokeWidth={1.2}
+      stroke="currentColor"
+      strokeWidth={2.2}
     />
   </Svg>
 );
 
 export const IconPause = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none" />
-    <rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none" />
+    <rect x="5.500" y="4.500" width="4.800" height="15" rx="2.400" fill="currentColor" stroke="none" />
+    <rect x="13.700" y="4.500" width="4.800" height="15" rx="2.400" fill="currentColor" stroke="none" />
   </Svg>
 );
 
 export const IconPlay = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none" />
+    <path d="M8.500 6.200v11.600l9.500-5.800z" fill="currentColor" strokeWidth={3.2} />
   </Svg>
 );
 
 export const IconBook = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M4 5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1-2-2z" />
-    <path d="M4 17a2 2 0 0 1 2-2h14" />
-    <path d="M9 7h7M9 10.5h5" />
+    <path
+      fillRule="evenodd"
+      d="M4.500 5.800A2.800 2.800 0 0 1 7.300 3H18a1.500 1.500 0 0 1 1.500 1.500V16A1.500 1.500 0 0 1 18 17.500H7.300a2.800 2.800 0 0 0-2.800 2.300zM9 6.800a1 1 0 0 0-1 1v2.400a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V7.800a1 1 0 0 0-1-1z"
+      fill="currentColor"
+      stroke="none"
+    />
+    <path d="M5.800 20.300a1.800 1.800 0 0 1 1.800-1.500h11.200M7.600 21.400h11.200" strokeWidth={2} />
   </Svg>
 );
 
 export const IconTrophy = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M8 4h8v6a4 4 0 0 1-8 0z" fill="#ffd83d" stroke="#c9992a" strokeWidth={1.6} />
-    <path d="M8 5H4.5a3.5 3.5 0 0 0 3.6 3.5M16 5h3.5a3.5 3.5 0 0 1-3.6 3.5" stroke="#c9992a" />
-    <path d="M12 14v3M8.5 20.5h7M10 17.5h4v3h-4z" stroke="#c9992a" fill="#ffd83d" />
+    <path d="M7.500 6H4.600a3.300 3.300 0 0 0 3.500 4M16.500 6h2.900a3.300 3.300 0 0 1-3.500 4" stroke="#f0a63a" strokeWidth={2.2} />
+    <path d="M10.300 14.500h3.400v3.300h-3.400z" fill="#ffc857" stroke="#f0a63a" strokeWidth={1.6} />
+    <rect x="7.800" y="17.600" width="8.400" height="3.200" rx="1.500" fill="#ffc857" stroke="#f0a63a" strokeWidth={1.6} />
+    <path d="M7.200 3.800h9.600v5.400a4.800 4.800 0 0 1-9.600 0z" fill="#ffd96b" stroke="#f0a63a" strokeWidth={1.7} />
+    <path d="M9.600 6v3" stroke="#fff" strokeWidth={1.8} opacity="0.85" />
   </Svg>
 );
 
 export const IconX = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M6 6l12 12M18 6L6 18" />
+    <path d="M6.500 6.500l11 11M17.500 6.500l-11 11" strokeWidth={3.4} />
   </Svg>
 );
 
 export const IconCheck = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M4 12.5l5.5 5.5L20 6.5" strokeWidth={3.2} />
+    <path d="M4.800 12.800l4.700 4.700L19.200 7" strokeWidth={3.6} />
   </Svg>
 );
 
 export const IconMic = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" stroke="none" />
-    <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7" />
+    <rect x="8.600" y="2.600" width="6.800" height="11.400" rx="3.400" fill="currentColor" stroke="none" />
+    <path d="M5.400 11.400a6.600 6.600 0 0 0 13.200 0M12 18v3.200M8.800 21.300h6.400" />
   </Svg>
 );
 
+const SPEAKER_BODY = "M4.200 9.800a1 1 0 0 1 1-1H8l3.700-3a.8.8 0 0 1 1.300.6v11.200a.8.800 0 0 1-1.300.6L8 15.200H5.200a1 1 0 0 1-1-1z";
+
 export const IconSpeaker = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M4 9.5v5h3.5L13 19V5L7.5 9.5z" fill="currentColor" stroke="none" />
-    <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />
+    <path d={SPEAKER_BODY} fill="currentColor" strokeWidth={1.4} />
+    <path d="M16.300 9a4.300 4.300 0 0 1 0 6M18.900 6.400a8 8 0 0 1 0 11.200" />
   </Svg>
 );
 
 export const IconRain = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M7 14a5 5 0 1 1 .8-9.9A6 6 0 0 1 19.5 7 4 4 0 0 1 18 14.5" />
-    <path d="M8 17l-1 3M12.5 17l-1 3M17 17l-1 3" stroke="#6ba7ff" />
+    <path d="M7.400 17.500l-.8 2.600M12.200 17.500l-.8 2.600M17 17.500l-.8 2.600" stroke="#4aa8ee" strokeWidth={2.2} />
+    <path
+      d="M7 15.200a4.200 4.200 0 0 1-.4-8.400 5.600 5.600 0 0 1 10.700 1.100 3.700 3.700 0 0 1-.5 7.300z"
+      fill="#bfe6ff"
+      stroke="#4aa8ee"
+      strokeWidth={1.7}
+    />
   </Svg>
 );
 
 export const IconHammer = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M13.5 6.5l4 4L8 20l-4-4z" fill="#b08a4f" stroke="#7a5c2c" strokeWidth={1.5} />
-    <path d="M12 4l3-1.5L20.5 8 18 10.5 12 4z" fill="#9a9aa4" stroke="#5a5a64" strokeWidth={1.5} />
+    <path d="M12.600 9.600L5 18.200a1.700 1.700 0 0 0 2.400 2.400l8.600-7.600z" fill="#ffcfae" stroke="#e39a6b" strokeWidth={1.6} />
+    <path
+      d="M11 5.300l3.200-2.400a1.200 1.200 0 0 1 1.600.1l5.200 5.200a1.200 1.200 0 0 1 .1 1.600l-2.400 3.200a1.200 1.200 0 0 1-1.800.1l-6-6a1.200 1.200 0 0 1 .1-1.800z"
+      fill="#d4c2ff"
+      stroke="#9b7bf0"
+      strokeWidth={1.6}
+    />
   </Svg>
 );
 
 export const IconGem = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M7 4h10l4 5.5L12 21 3 9.5z" fill="#5fd6d6" stroke="#2f9494" strokeWidth={1.5} />
-    <path d="M3 9.5h18M9.5 4L12 9.5 14.5 4M12 21L9.5 9.5M12 21l2.5-11.5" stroke="#2f9494" strokeWidth={1.2} />
+    <path d="M7.400 4.200h9.200l4.200 5.400L12 20.600 3.200 9.600z" fill="#a9e0ff" stroke="#4aa8ee" strokeWidth={1.7} />
+    <path d="M3.600 9.600h16.800M9.600 4.600L12 9.600l2.400-5M12 20l-2.600-10.400M12 20l2.600-10.400" stroke="#4aa8ee" strokeWidth={1.2} />
+    <path d="M7.600 6.400l-1.600 2" stroke="#fff" strokeWidth={1.6} opacity="0.9" />
   </Svg>
 );
 
 export const IconChest = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <rect x="3" y="6" width="18" height="14" rx="1" fill="#9a6b33" stroke="#5c3d1c" strokeWidth={1.6} />
-    <path d="M3 11h18" stroke="#5c3d1c" />
-    <rect x="10.5" y="9" width="3" height="5" fill="#ffd83d" stroke="#8a6508" strokeWidth={1.2} />
+    <path d="M3.600 11V8.600A4.100 4.100 0 0 1 7.700 4.500h8.600a4.100 4.100 0 0 1 4.100 4.100V11z" fill="#ffcfae" stroke="#e08f5f" strokeWidth={1.7} />
+    <rect x="3.600" y="11" width="16.800" height="8.600" rx="1.800" fill="#ffb98f" stroke="#e08f5f" strokeWidth={1.7} />
+    <rect x="10.200" y="9.200" width="3.600" height="4.800" rx="1.200" fill="#ffd96b" stroke="#f0a63a" strokeWidth={1.3} />
   </Svg>
 );
 
+/** "Turn your device" — a phone with two spin arrows. */
 export const IconRotate = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <rect x="7" y="3" width="10" height="18" rx="2" />
-    <path d="M20.5 8.5a9 9 0 0 1 0 7M3.5 15.5a9 9 0 0 1 0-7" />
-    <path d="M20.5 15.5l-1.8-1.4 2.2-.8zM3.5 8.5l1.8 1.4-2.2.8z" fill="currentColor" stroke="none" />
+    <rect x="7.600" y="3.600" width="8.800" height="16.800" rx="2.400" strokeWidth={2.4} />
+    <path d="M20.200 8.800a8.600 8.600 0 0 1 0 6.400M3.800 15.200a8.600 8.600 0 0 1 0-6.400" strokeWidth={2.2} />
+    <path d="M20.300 15.800l-2-1.300 2.500-1zM3.700 8.200l2 1.300-2.500 1z" fill="currentColor" strokeWidth={1.2} />
+  </Svg>
+);
+
+/** Two chasing arrows: refresh / shuffle. */
+export const IconRefresh = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <path d="M19.200 11a7.300 7.300 0 0 0-13.300-3M4.800 13a7.300 7.300 0 0 0 13.300 3" />
+    <path d="M5.300 3.800v4.400h4.400M18.700 20.200v-4.400h-4.400" />
   </Svg>
 );
 
 export const IconSound = ({ size = 18, muted = false, ...rest }: IconProps & { muted?: boolean }) => (
   <Svg size={size} {...rest}>
-    <path d="M4 9.5v5h3.5L13 19V5L7.5 9.5z" fill="currentColor" stroke="none" />
-    {muted ? <path d="M16.5 9.5l5 5M21.5 9.5l-5 5" /> : <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" />}
+    <path d={SPEAKER_BODY} fill="currentColor" strokeWidth={1.4} />
+    {muted ? <path d="M16.600 9.600l4.800 4.800M21.400 9.600l-4.800 4.800" /> : <path d="M16.300 9a4.300 4.300 0 0 1 0 6M18.900 6.400a8 8 0 0 1 0 11.200" />}
   </Svg>
 );
 
 export const IconGear = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <circle cx="12" cy="12" r="3.2" />
-    <path d="M12 2.8l1.2 2.6 2.8-.7 1 2.7 2.8.8-.7 2.8 2 2-2 2 .7 2.8-2.8.8-1 2.7-2.8-.7L12 21.2l-1.2-2.6-2.8.7-1-2.7-2.8-.8.7-2.8-2-2 2-2-.7-2.8 2.8-.8 1-2.7 2.8.7z" strokeWidth={1.6} />
+    <path
+      d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"
+      strokeWidth={3.6}
+    />
+    <path
+      fillRule="evenodd"
+      d="M12 5.600a6.400 6.400 0 1 0 0 12.800 6.400 6.400 0 0 0 0-12.800zm0 3.900a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"
+      fill="currentColor"
+      stroke="none"
+    />
   </Svg>
 );
 
 export const IconClock = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l3.5 2" />
+    <circle cx="12" cy="12" r="8.600" />
+    <path d="M12 7.400V12l3 2" />
   </Svg>
 );
 
 export const IconShield = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M12 2.5l8 3v6c0 5.2-3.4 8.6-8 10-4.6-1.4-8-4.8-8-10v-6z" fill="#6ee7a0" stroke="#2f8a55" strokeWidth={1.6} />
-    <path d="M8.5 12l2.5 2.5 4.5-5" stroke="#2f8a55" strokeWidth={2.2} />
+    <path
+      d="M12 2.800l7 2.600a1 1 0 0 1 .7 1v4.800c0 4.900-3.100 8.200-7.300 9.700a1.200 1.200 0 0 1-.8 0c-4.200-1.500-7.300-4.800-7.300-9.700V6.400a1 1 0 0 1 .7-1z"
+      fill="#a6f2cf"
+      stroke="#36b884"
+      strokeWidth={1.7}
+    />
+    <path d="M8.600 12l2.400 2.400 4.400-4.800" stroke="#fff" strokeWidth={2.600} />
   </Svg>
 );
 
 export const IconLeaf = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M5 19C5 9 12 4 20 4c0 9-5 15-13 15" fill="#6faf4a" stroke="#3e7a1f" strokeWidth={1.6} />
-    <path d="M5 19c3-5 7-8 11-10" stroke="#3e7a1f" strokeWidth={1.4} />
+    <path d="M5.200 18.800C4.200 10 10 4.400 19.800 4.200c.6 9.400-4.400 15.200-12.800 14.800z" fill="#a6f2cf" stroke="#36b884" strokeWidth={1.7} />
+    <path d="M4.400 20.400c2.600-4.800 6.200-8 10.600-10" stroke="#36b884" strokeWidth={1.7} />
   </Svg>
 );
 
 export const IconInstall = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M12 3v11M7.5 10L12 14.5 16.5 10" />
-    <path d="M4 17v3h16v-3" />
+    <path d="M12 3.600v10.200M7.600 9.800l4.400 4.400 4.400-4.400" strokeWidth={3} />
+    <path d="M4.600 16.600v1.800a2 2 0 0 0 2 2h10.800a2 2 0 0 0 2-2v-1.800" />
   </Svg>
 );
 
-export const IconPick = ({ size = 18, ...rest }: IconProps) => (
+/** `mono` draws the tool in currentColor for use on a coloured button. */
+export const IconPick = ({ size = 18, mono = false, ...rest }: IconProps & { mono?: boolean }) => (
   <Svg size={size} {...rest}>
-    <path d="M4 20L14.5 9.5" strokeWidth={3} stroke="#b08a4f" />
-    <path d="M9 4.5C13.5 3 18.5 5 20.5 9c-3.5-2-8-2.5-11.5 0-1-1.5-1-3 0-4.5z" fill="#9a9aa4" stroke="#5a5a64" strokeWidth={1.4} />
+    <path d="M13.600 10.400L5 19" stroke={mono ? "currentColor" : "#e8a57a"} strokeWidth={3.4} />
+    <path
+      d="M8.200 4.600c4.600-1.800 9.800.4 12 4.800.3.600-.3 1.200-.9.9-3.300-1.600-6.700-1.600-9.700.2-.500.300-1.100.200-1.500-.300-.900-1.300-1.200-3.400-.6-4.800.1-.400.400-.700.700-.800z"
+      fill={mono ? "currentColor" : "#d4c2ff"}
+      stroke={mono ? "currentColor" : "#9b7bf0"}
+      strokeWidth={mono ? 1.2 : 1.6}
+    />
   </Svg>
 );
 
+/** A friendly pointing hand: "use this / put it here". */
 export const IconHand = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-5.5v-1a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V13m-9-1l-1.8-2.2a1.6 1.6 0 0 0-2.6 1.9L8 17.5c1.5 2.5 3 4 6 4 3.5 0 6-2.5 6-6v-2.5" />
+    <path
+      d="M10.200 3.400a1.800 1.800 0 0 1 1.800 1.800v5.600l4.700.9a2.600 2.600 0 0 1 2.100 2.900l-.5 3.600a3.200 3.200 0 0 1-3.200 2.800h-3.700a3.200 3.200 0 0 1-2.600-1.300l-3.400-4.600a1.600 1.600 0 0 1 2.300-2.200l.7.700V5.200a1.800 1.800 0 0 1 1.800-1.800z"
+      fill="currentColor"
+      strokeWidth={1.4}
+    />
   </Svg>
 );
 
 export const IconArrowUp = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M12 20V5M5.5 11.5L12 5l6.5 6.5" strokeWidth={3} />
+    <path d="M12 4.200l7.200 8h-4.900v7.200H9.700v-7.200H4.800z" fill="currentColor" strokeWidth={2.2} />
   </Svg>
 );
 
+/**
+ * Hunger pip. Still exported as IconWheat, now drawn as a little cookie —
+ * a round shape reads far better than an ear of wheat at 16px.
+ */
 export const IconWheat = ({ size = 18, empty = false, ...rest }: IconProps & { empty?: boolean }) => (
   <Svg size={size} {...rest}>
-    <path
-      d="M12 21V9"
-      stroke={empty ? "#5a4a1a" : "#a68a2c"}
-      strokeWidth={2}
+    <circle className="ic-sticker" cx="12" cy="12" r="9.600" fill="#fff" stroke="none" />
+    <circle
+      cx="12"
+      cy="12"
+      r="8"
+      fill={empty ? "rgba(201,179,255,0.5)" : "#ffc56e"}
+      stroke={empty ? "rgba(155,123,240,0.35)" : "#eea03c"}
+      strokeWidth={1.5}
     />
-    <path
-      d="M12 4l-3 3 3 2 3-2zM9 8l-3 3 3 2 3-2-3-2zM15 8l3 3-3 2-3-2 3-2z"
-      fill={empty ? "rgba(0,0,0,0.45)" : "#e8c93f"}
-      stroke={empty ? "#5a4a1a" : "#c9a82e"}
-      strokeWidth={1.2}
-      strokeLinejoin="round"
-    />
+    {!empty && (
+      <>
+        <circle cx="9" cy="9.400" r="1.500" fill="#b9744f" stroke="none" />
+        <circle cx="14.800" cy="10.800" r="1.300" fill="#b9744f" stroke="none" />
+        <circle cx="10.600" cy="14.800" r="1.400" fill="#b9744f" stroke="none" />
+        <circle cx="15" cy="15.400" r="1" fill="#b9744f" stroke="none" />
+        <path d="M7.200 7.200a6.600 6.600 0 0 1 3-2" stroke="#fff" strokeWidth={1.5} opacity="0.8" />
+      </>
+    )}
   </Svg>
 );
 
 export const IconGamepad = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <rect x="2.5" y="8" width="19" height="10" rx="4" fill="#6ee7ff" stroke="#2f9494" strokeWidth={1.6} />
-    <path d="M7 10.5v5M4.5 13h5" stroke="#0e2a2a" strokeWidth={1.8} />
-    <circle cx="16" cy="11.5" r="1.1" fill="#0e2a2a" stroke="none" />
-    <circle cx="18.5" cy="14" r="1.1" fill="#0e2a2a" stroke="none" />
+    <path
+      d="M7.400 7.200h9.200a5 5 0 0 1 5 5v1.600a3.800 3.800 0 0 1-6.800 2.300l-.5-.7H9.700l-.5.7a3.800 3.800 0 0 1-6.800-2.300v-1.600a5 5 0 0 1 5-5z"
+      fill="#a9e0ff"
+      stroke="#4aa8ee"
+      strokeWidth={1.7}
+    />
+    <path d="M7.600 10.200v3.600M5.800 12h3.600" stroke="#fff" strokeWidth={2} />
+    <circle cx="15.400" cy="10.800" r="1.300" fill="#ff8fc7" stroke="none" />
+    <circle cx="18" cy="13.200" r="1.300" fill="#ffd35c" stroke="none" />
   </Svg>
 );
 
 export const IconFriends = ({ size = 18, ...rest }: IconProps) => (
   <Svg size={size} {...rest}>
-    <path d="M9 11a3.2 3.2 0 1 0 0-6.4A3.2 3.2 0 0 0 9 11zM2.5 20v-1.6C2.5 15.9 5.4 14 9 14s6.5 1.9 6.5 4.4V20" />
-    <path d="M16.5 10.5a2.6 2.6 0 1 0 0-5.2M18 14.2c2.1.5 3.5 1.9 3.5 3.7V20" />
+    <circle cx="16.600" cy="8.200" r="2.600" fill="currentColor" stroke="none" opacity="0.75" />
+    <path d="M14.600 19.600h6a1 1 0 0 0 1-1.100c-.3-2.700-2.300-4.700-5-4.700-.9 0-1.700.2-2.400.6" fill="currentColor" stroke="none" opacity="0.75" />
+    <circle cx="9" cy="7.800" r="3.400" fill="currentColor" stroke="none" />
+    <path d="M3.400 19.600h11.200a1 1 0 0 0 1-1.200c-.5-3.300-3.200-5.600-6.600-5.600s-6.100 2.300-6.600 5.600a1 1 0 0 0 1 1.200z" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const IconLock = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <path d="M8 10.600V8a4 4 0 0 1 8 0v2.600" />
+    <rect x="5" y="10.400" width="14" height="10.200" rx="3" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+export const IconBackspace = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <path d="M9.200 5.400h9.600a2 2 0 0 1 2 2v9.200a2 2 0 0 1-2 2H9.200a2 2 0 0 1-1.500-.7l-4.400-5.200a1 1 0 0 1 0-1.400l4.400-5.200a2 2 0 0 1 1.500-.7z" strokeWidth={2.2} />
+    <path d="M11.600 9.800l4.400 4.400M16 9.800l-4.400 4.400" strokeWidth={2.4} />
+  </Svg>
+);
+
+/** Compass needle — rotate the whole icon to point somewhere. */
+export const IconNeedle = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <path d="M12 3.400l6 15.600a.6.6 0 0 1-.8.8L12 17.400l-5.200 2.400a.6.6 0 0 1-.8-.8z" fill="currentColor" strokeWidth={1.6} />
+  </Svg>
+);
+
+/** Four-point sparkle for rewards. */
+export const IconSparkle = ({ size = 18, ...rest }: IconProps) => (
+  <Svg size={size} {...rest}>
+    <path
+      d="M12 2.800c.6 4.600 2 6.600 9.200 9.200-7.200 2.600-8.600 4.600-9.200 9.200-.6-4.600-2-6.600-9.200-9.200C10 9.400 11.400 7.400 12 2.800z"
+      fill="currentColor"
+      strokeWidth={1.4}
+    />
   </Svg>
 );
 
