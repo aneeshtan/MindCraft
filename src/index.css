@@ -3,6 +3,43 @@
 @theme {
   --font-display: "Titan One", "Nunito", sans-serif;
   --font-sans: "Nunito", ui-rounded, "Segoe UI", sans-serif;
+
+  /* Cotton Candy palette — also usable as Tailwind colours (bg-cc-pink, text-cc-ink …) */
+  --color-cc-pink: #ff9ecb;
+  --color-cc-pink-deep: #ff6fae;
+  --color-cc-blue: #8fd3ff;
+  --color-cc-blue-deep: #4aa8ee;
+  --color-cc-mint: #9eecc4;
+  --color-cc-mint-deep: #36b884;
+  --color-cc-lav: #c9b3ff;
+  --color-cc-lav-deep: #9b7bf0;
+  --color-cc-lemon: #fff3a6;
+  --color-cc-sun: #ffc857;
+  --color-cc-peach: #ffc6a8;
+  --color-cc-cream: #fff8fc;
+  --color-cc-ink: #5a3e7a;
+  --color-cc-ink-soft: #8d74ad;
+  --color-cc-line: #e3d2fb;
+}
+
+:root {
+  --cc-pink: #ff9ecb;
+  --cc-pink-deep: #ff6fae;
+  --cc-blue: #8fd3ff;
+  --cc-blue-deep: #4aa8ee;
+  --cc-mint: #9eecc4;
+  --cc-mint-deep: #36b884;
+  --cc-lav: #c9b3ff;
+  --cc-lav-deep: #9b7bf0;
+  --cc-lemon: #fff3a6;
+  --cc-sun: #ffc857;
+  --cc-peach: #ffc6a8;
+  --cc-cream: #fff8fc;
+  --cc-ink: #5a3e7a;
+  --cc-ink-soft: #8d74ad;
+  --cc-line: #e3d2fb;
+  --cc-panel: rgba(255, 250, 253, 0.9);
+  --cc-sky-night: #4b3a8f;
 }
 
 html,
@@ -18,8 +55,8 @@ body {
   width: 100%;
   overflow: hidden;
   font-family: var(--font-sans);
-  background: #10131a;
-  color: #fff;
+  background: var(--cc-sky-night);
+  color: var(--cc-ink);
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -31,90 +68,150 @@ canvas {
   display: block;
 }
 
-img {
-  image-rendering: pixelated;
-}
-
-/* ---------- blocky pixel-art UI ---------- */
+/* ---------- Cotton Candy design system ----------
+   Everything on screen is soft, round and squishy: pill buttons that press
+   like jelly, frosted cream panels, plum ink instead of black. */
 .wc-btn {
+  --btn-top: #d9c8ff;
+  --btn-bot: #b79cf7;
+  --btn-edge: #8f6fe0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.55rem;
   font-family: var(--font-display);
   font-weight: 400;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
   color: #fff;
-  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
-  background: #6d6d6d;
-  border: 2px solid #000;
+  text-shadow: 0 1.5px 0 color-mix(in srgb, var(--btn-edge) 85%, #3b2466);
+  background: linear-gradient(180deg, var(--btn-top), var(--btn-bot));
+  border: 2.5px solid #fff;
+  border-radius: 999px;
   box-shadow:
-    inset 2px 2px 0 rgba(255, 255, 255, 0.38),
-    inset -2px -3px 0 rgba(0, 0, 0, 0.38);
-  padding: 0.6rem 1.2rem;
+    inset 0 2px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -3px 0 rgba(0, 0, 0, 0.08),
+    0 4px 0 var(--btn-edge),
+    0 8px 16px rgba(120, 80, 170, 0.28);
+  padding: 0.6rem 1.25rem;
   cursor: pointer;
   transition:
-    filter 0.08s,
-    transform 0.05s;
+    filter 0.12s,
+    transform 0.12s cubic-bezier(0.2, 1.6, 0.4, 1),
+    box-shadow 0.12s;
 }
 .wc-btn:hover {
-  filter: brightness(1.22);
+  filter: brightness(1.06) saturate(1.08);
 }
 .wc-btn:active {
-  transform: translateY(2px);
+  transform: translateY(3px) scale(0.97);
   box-shadow:
-    inset 2px 2px 0 rgba(0, 0, 0, 0.25),
-    inset -2px -2px 0 rgba(255, 255, 255, 0.15);
+    inset 0 2px 0 rgba(255, 255, 255, 0.5),
+    0 1px 0 var(--btn-edge),
+    0 3px 8px rgba(120, 80, 170, 0.25);
 }
 .wc-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
+  filter: saturate(0.5);
   cursor: default;
 }
 .wc-btn-green {
-  background: #4e8f2a;
+  --btn-top: #a6f2cf;
+  --btn-bot: #5fdca6;
+  --btn-edge: #36b884;
 }
 .wc-btn-blue {
-  background: #3f5ea8;
+  --btn-top: #a9deff;
+  --btn-bot: #6cbdf7;
+  --btn-edge: #4497dc;
 }
 .wc-btn-red {
-  background: #a83f3f;
+  --btn-top: #ffb3c6;
+  --btn-bot: #ff7fa1;
+  --btn-edge: #e2557f;
+}
+.wc-btn-pink {
+  --btn-top: #ffc2e2;
+  --btn-bot: #ff8fc7;
+  --btn-edge: #e866a8;
+}
+.wc-btn-sun {
+  --btn-top: #ffe9a3;
+  --btn-bot: #ffc857;
+  --btn-edge: #e79f2c;
+}
+/* a quiet secondary button: cream with plum ink */
+.wc-btn-soft {
+  --btn-top: #ffffff;
+  --btn-bot: #f6ecff;
+  --btn-edge: #d5c2f2;
+  color: var(--cc-ink);
+  text-shadow: none;
 }
 
 .wc-panel {
-  background: rgba(14, 14, 19, 0.92);
-  border: 3px solid #000;
+  background: var(--cc-panel);
+  color: var(--cc-ink);
+  border: 3px solid #fff;
+  border-radius: 22px;
   box-shadow:
-    0 0 0 2px #4a4a55,
-    0 18px 50px rgba(0, 0, 0, 0.6);
+    0 0 0 2.5px var(--cc-line),
+    0 14px 36px rgba(120, 80, 170, 0.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+}
+/* small HUD pill */
+.wc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: var(--cc-panel);
+  color: var(--cc-ink);
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow:
+    0 0 0 2px var(--cc-line),
+    0 4px 10px rgba(120, 80, 170, 0.22);
+  font-weight: 800;
 }
 
 .wc-slot {
   width: 46px;
   height: 46px;
-  background: #8b8b8b;
-  border: 3px solid;
-  border-color: #373737 #ffffff #ffffff #373737;
+  background: linear-gradient(180deg, #ffffff, #f3e8ff);
+  border: 2.5px solid var(--cc-line);
+  border-radius: 14px;
+  box-shadow: inset 0 -3px 0 rgba(155, 123, 240, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
+  transition: transform 0.15s cubic-bezier(0.2, 1.6, 0.4, 1);
 }
 .wc-slot.sel {
-  outline: 3px solid #fff;
-  outline-offset: 1px;
+  border-color: var(--cc-pink-deep);
+  background: linear-gradient(180deg, #fff6fb, #ffd9ec);
+  box-shadow:
+    0 0 0 3px rgba(255, 143, 199, 0.45),
+    0 6px 12px rgba(232, 102, 168, 0.35);
+  transform: translateY(-5px) scale(1.08);
   z-index: 1;
 }
 
 .logo-outline {
-  color: #ffd83d;
+  color: #fff;
+  -webkit-text-stroke: 0;
   text-shadow:
-    -3px 0 0 #2a1d00, 3px 0 0 #2a1d00, 0 -3px 0 #2a1d00, 0 3px 0 #2a1d00,
-    -3px -3px 0 #2a1d00, 3px -3px 0 #2a1d00, -3px 3px 0 #2a1d00, 3px 3px 0 #2a1d00,
-    6px 7px 0 rgba(0, 0, 0, 0.55);
+    -3px 0 0 var(--cc-pink-deep), 3px 0 0 var(--cc-pink-deep), 0 -3px 0 var(--cc-pink-deep), 0 3px 0 var(--cc-pink-deep),
+    -3px -3px 0 var(--cc-pink-deep), 3px -3px 0 var(--cc-pink-deep), -3px 3px 0 var(--cc-pink-deep), 3px 3px 0 var(--cc-pink-deep),
+    0 8px 0 var(--cc-lav-deep),
+    0 14px 22px rgba(120, 80, 170, 0.45);
 }
 
+/* legacy name: a soft readable halo for text drawn straight over the world */
 .pixel-shadow {
-  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+  text-shadow:
+    0 1.5px 0 rgba(90, 62, 122, 0.55),
+    0 0 8px rgba(90, 62, 122, 0.35);
 }
 
 /* ---------- animations ---------- */
@@ -187,10 +284,10 @@ img {
 
 @keyframes micPulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(255, 216, 61, 0.75);
+    box-shadow: 0 0 0 0 rgba(255, 143, 199, 0.75);
   }
   100% {
-    box-shadow: 0 0 0 26px rgba(255, 216, 61, 0);
+    box-shadow: 0 0 0 26px rgba(255, 143, 199, 0);
   }
 }
 .anim-mic {
@@ -275,7 +372,6 @@ img {
 .cube-face {
   position: absolute;
   inset: 0;
-  image-rendering: pixelated;
 }
 @keyframes cubeSpin {
   from {
@@ -351,7 +447,7 @@ img {
   height: 0;
   border-left: 9px solid transparent;
   border-right: 9px solid transparent;
-  border-top: 10px solid #000;
+  border-top: 10px solid #fff;
 }
 
 .safe-b {
@@ -366,9 +462,11 @@ img {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: #4a4a55;
-  border: 2px solid #1a1a20;
+  background: var(--cc-lav);
+  border: 2px solid #fff;
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-track {
-  background: #1a1a20;
+  background: rgba(227, 210, 251, 0.45);
+  border-radius: 999px;
 }
