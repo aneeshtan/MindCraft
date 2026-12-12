@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { WORDS } from "../game/words";
 import { speak, sfx } from "../game/audio";
 import { IconX, IconStar, IconCheck, IconSpeaker } from "./icons";
@@ -26,25 +26,27 @@ function GameShell({ title, color, onClose, onComplete, children }: GameShellPro
   if (done) {
     const won = correct >= 3;
     return (
-      <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 66, background: "rgba(6,8,16,0.78)" }}>
+      <div className="cc-veil absolute inset-0 flex items-center justify-center p-3 sm:p-4" style={{ zIndex: 66 }}>
         {won && <Confetti />}
-        <div className="wc-panel p-6 w-full max-w-sm anim-pop text-center relative">
-          <button className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-            <IconX size={15} />
+        <div className="wc-panel mg-panel p-6 w-full max-w-sm anim-pop text-center relative">
+          <button className="wc-btn wc-btn-soft cc-round cc-close" onClick={onClose} aria-label="Close">
+            <IconX size={18} />
           </button>
-          <h2 className="font-display text-2xl pixel-shadow" style={{ color }}>
+          <h2 className="cc-title text-4xl" style={{ color }}>
             {won ? "Great Job!" : "Nice Try!"}
           </h2>
-          <div className="mt-3 flex items-center justify-center gap-1">
+          <div className="mg-final-stars mt-4">
             {Array.from({ length: ROUNDS }).map((_, i) => (
-              <IconStar key={i} size={26} className={i < correct ? "text-[#ffd83d]" : "text-white/25"} />
+              <span key={i} className={i < correct ? "is-on" : ""} style={{ "--i": i } as CSSProperties}>
+                <IconStar size={40} />
+              </span>
             ))}
           </div>
-          <p className="mt-2 text-sm font-bold text-white/70">
+          <p className="mt-3 text-base cc-sub">
             You got {correct} out of {ROUNDS} right!
           </p>
           <button
-            className="wc-btn wc-btn-green w-full py-3 mt-4"
+            className="wc-btn wc-btn-green w-full mt-4 mg-cta"
             onClick={() => {
               sfx.click();
               onComplete(won);
@@ -59,18 +61,25 @@ function GameShell({ title, color, onClose, onComplete, children }: GameShellPro
   }
 
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 66, background: "rgba(6,8,16,0.78)" }}>
-      <div className="wc-panel p-5 w-full max-w-md anim-pop relative">
-        <button className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-          <IconX size={15} />
+    <div className="cc-veil absolute inset-0 flex items-center justify-center p-3 sm:p-4" style={{ zIndex: 66 }}>
+      <div className="wc-panel mg-panel p-4 sm:p-5 w-full max-w-md anim-pop relative">
+        <button className="wc-btn wc-btn-soft cc-round cc-close" onClick={onClose} aria-label="Close">
+          <IconX size={18} />
         </button>
-        <div className="flex items-center justify-between pr-10">
-          <h2 className="font-display text-xl pixel-shadow" style={{ color }}>
+        <div className="pr-12">
+          <h2 className="cc-title text-2xl sm:text-[28px]" style={{ color }}>
             {title}
           </h2>
-          <span className="text-[11px] font-black text-white/60">
-            Round {round + 1}/{ROUNDS}
-          </span>
+          <div className="mt-1.5 flex items-center gap-2.5">
+            <span className="mg-dots" aria-hidden="true">
+              {Array.from({ length: ROUNDS }).map((_, i) => (
+                <i key={i} className={i < round ? "is-done" : i === round ? "is-now" : ""} />
+              ))}
+            </span>
+            <span className="text-[12px] cc-sub">
+              Round {round + 1}/{ROUNDS}
+            </span>
+          </div>
         </div>
         {children({
           round,
@@ -88,6 +97,23 @@ function GameShell({ title, color, onClose, onComplete, children }: GameShellPro
 
 const NUMBER_NAMES = ["one", "two", "three", "four", "five", "six", "seven", "eight"];
 const COUNT_EMOJI = ["🐑", "🐔", "🐷", "🍎", "🌟", "🌸", "🐟", "🐶"];
+const ANSWER_TINT = ["wc-btn-blue", "wc-btn-pink", "wc-btn-sun"];
+
+/** right → green hop, a wrong pick → soft wobble, everything else steps back */
+function answerClass(i: number, picked: boolean, show: boolean, wrong: boolean): string {
+  if (show) return "wc-btn-green is-right";
+  if (wrong) return `${ANSWER_TINT[i % 3]} is-wrong`;
+  return `${ANSWER_TINT[i % 3]} ${picked ? "is-dim" : ""}`;
+}
+
+/** A kind line after each answer, so a miss still teaches the right one. */
+function Feedback({ picked, right, answer, ask }: { picked: boolean; right: boolean; answer: string; ask: string }) {
+  return (
+    <p key={picked ? "f" : "q"} className={`mg-ask ${picked ? "anim-pop" : ""} ${picked ? (right ? "cc-good" : "cc-warm") : ""}`}>
+      {picked ? (right ? `Yes! It’s ${answer}!` : `Good try! It’s ${answer}.`) : ask}
+    </p>
+  );
+}
 
 interface MinigameProps {
   onWordPracticed: (word: string, ok: boolean) => void;
@@ -119,17 +145,17 @@ export function CountingGame({ onWordPracticed, onComplete, onClose, maxLevel }:
   const [picked, setPicked] = useState<number | null>(null);
 
   return (
-    <GameShell title="Counting Meadow" color="#7dff8a" onClose={onClose} onComplete={onComplete}>
-      {({ finish }) => (
+    <GameShell title="Counting Meadow" color="#27a874" onClose={onClose} onComplete={onComplete}>
+      {({ round: r, finish }) => (
         <>
-          <p className="mt-1 text-[13px] font-bold text-white/60">How many do you see?</p>
-          <div className="mt-3 wc-panel p-3 flex flex-wrap justify-center gap-1.5 min-h-[64px]" style={{ background: "rgba(26,28,40,0.9)" }}>
+          <Feedback picked={picked !== null} right={picked === round.n} answer={NUMBER_NAMES[round.n - 1]} ask="How many do you see?" />
+          <div key={r} className="cc-inset cc-inset-mint mg-stage mt-2">
             {Array.from({ length: round.n }).map((_, i) => (
-              <span key={i} className="text-3xl leading-none">{round.emoji}</span>
+              <span key={i} className="mg-item" style={{ "--i": i } as CSSProperties}>{round.emoji}</span>
             ))}
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            {round.options.map((opt) => {
+          <div className="mt-3 grid grid-cols-3 gap-2.5 sm:gap-3">
+            {round.options.map((opt, i) => {
               const w = wordOf(NUMBER_NAMES[opt - 1]);
               const isRight = opt === round.n;
               const show = picked !== null && isRight;
@@ -150,10 +176,10 @@ export function CountingGame({ onWordPracticed, onComplete, onClose, maxLevel }:
                       finish(isRight);
                     }, 900);
                   }}
-                  className={`wc-btn py-4 text-2xl font-display flex flex-col items-center gap-1 ${show ? "wc-btn-green" : wrong ? "wc-btn-red" : ""}`}
+                  className={`wc-btn mg-answer ${answerClass(i, picked !== null, show, wrong)}`}
                 >
                   {opt}
-                  <span className="text-[11px] font-bold">{w.w}</span>
+                  <small>{w.w}</small>
                 </button>
               );
             })}
@@ -190,30 +216,27 @@ export function AdditionGame({ onWordPracticed, onComplete, onClose, maxLevel }:
   const [picked, setPicked] = useState<number | null>(null);
 
   return (
-    <GameShell title="Addition Adventure" color="#ff8ab0" onClose={onClose} onComplete={onComplete}>
-      {({ finish }) => {
+    <GameShell title="Addition Adventure" color="#f0569b" onClose={onClose} onComplete={onComplete}>
+      {({ round: r, finish }) => {
         const sum = round.a + round.b;
         return (
           <>
-            <p className="mt-1 text-[13px] font-bold text-white/60">How many in total?</p>
-            <div
-              className="mt-3 wc-panel p-3 flex items-center justify-center gap-3 flex-wrap min-h-[64px]"
-              style={{ background: "rgba(26,28,40,0.9)" }}
-            >
-              <div className="flex gap-1">
+            <Feedback picked={picked !== null} right={picked === sum} answer={NUMBER_NAMES[sum - 1]} ask="How many in total?" />
+            <div key={r} className="cc-inset cc-inset-lemon mg-stage mt-2">
+              <div className="mg-group">
                 {Array.from({ length: round.a }).map((_, i) => (
-                  <span key={i} className="text-3xl leading-none">{round.emoji}</span>
+                  <span key={i} className="mg-item" style={{ "--i": i } as CSSProperties}>{round.emoji}</span>
                 ))}
               </div>
-              <span className="font-display text-2xl text-white/70">+</span>
-              <div className="flex gap-1">
+              <span className="mg-plus">+</span>
+              <div className="mg-group">
                 {Array.from({ length: round.b }).map((_, i) => (
-                  <span key={i} className="text-3xl leading-none">{round.emoji}</span>
+                  <span key={i} className="mg-item" style={{ "--i": i + round.a + 1 } as CSSProperties}>{round.emoji}</span>
                 ))}
               </div>
             </div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {round.options.map((opt) => {
+            <div className="mt-3 grid grid-cols-3 gap-2.5 sm:gap-3">
+              {round.options.map((opt, i) => {
                 const w = wordOf(NUMBER_NAMES[opt - 1]);
                 const isRight = opt === sum;
                 const show = picked !== null && isRight;
@@ -234,10 +257,10 @@ export function AdditionGame({ onWordPracticed, onComplete, onClose, maxLevel }:
                         finish(isRight);
                       }, 900);
                     }}
-                    className={`wc-btn py-4 text-2xl font-display flex flex-col items-center gap-1 ${show ? "wc-btn-green" : wrong ? "wc-btn-red" : ""}`}
+                    className={`wc-btn mg-answer ${answerClass(i, picked !== null, show, wrong)}`}
                   >
                     {opt}
-                    <span className="text-[11px] font-bold">{w.w}</span>
+                    <small>{w.w}</small>
                   </button>
                 );
               })}
@@ -250,9 +273,10 @@ export function AdditionGame({ onWordPracticed, onComplete, onClose, maxLevel }:
 }
 
 const COLOR_NAMES =["red", "blue", "green", "yellow", "orange", "purple", "pink", "brown", "black", "white"];
+// true to their names first (this is a colour lesson), candy-bright second
 const COLOR_HEX: Record<string, string> = {
-  red: "#e04343", blue: "#3f6fd1", green: "#4c9128", yellow: "#f4c53d", orange: "#e8912a",
-  purple: "#9554c9", pink: "#f0a5c0", brown: "#8a5f3c", black: "#2b2b2b", white: "#f2f2f2",
+  red: "#f0434f", blue: "#3f8ff0", green: "#3cc06c", yellow: "#ffd938", orange: "#ff9838",
+  purple: "#9a5fe6", pink: "#ff8fc7", brown: "#9a6a44", black: "#2c2836", white: "#ffffff",
 };
 
 interface ColorRound {
@@ -276,13 +300,16 @@ export function ColorSortGame({ onWordPracticed, onComplete, onClose }: Minigame
   }, [round]);
 
   return (
-    <GameShell title="Color Sort" color="#6ee7ff" onClose={onClose} onComplete={onComplete}>
+    <GameShell title="Color Sort" color="#3b96e0" onClose={onClose} onComplete={onComplete}>
       {({ finish }) => (
         <>
-          <button className="mt-1 wc-btn px-3 py-2 text-sm flex items-center gap-1.5" onClick={() => speak(round.target)}>
-            <IconSpeaker size={16} /> Hear it again
-          </button>
-          <div className="mt-3 grid grid-cols-2 gap-2.5">
+          <div className="mg-colorhead">
+            <Feedback picked={picked !== null} right={picked === round.target} answer={round.target} ask="Which color did you hear?" />
+            <button className="wc-btn wc-btn-blue mg-hear" onClick={() => speak(round.target)}>
+              <IconSpeaker size={20} /> Hear it again
+            </button>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3">
             {round.options.map((c) => {
               const isRight = c === round.target;
               const show = picked !== null && isRight;
@@ -303,12 +330,12 @@ export function ColorSortGame({ onWordPracticed, onComplete, onClose }: Minigame
                       finish(isRight);
                     }, 900);
                   }}
-                  className={`wc-btn py-6 flex flex-col items-center gap-2 ${show ? "wc-btn-green" : wrong ? "wc-btn-red" : ""}`}
+                  className={`wc-btn mg-answer mg-color ${show ? "wc-btn-green is-right" : wrong ? "wc-btn-soft is-wrong" : `wc-btn-soft ${picked !== null ? "is-dim" : ""}`}`}
                 >
-                  <span className="w-10 h-10 border-2 border-black/40" style={{ background: COLOR_HEX[c] }} />
-                  <span className="text-[12px] font-black flex items-center gap-1">
-                    {show && <IconCheck size={13} />} {c}
-                  </span>
+                  <span className="mg-swatch" style={{ background: COLOR_HEX[c] }} />
+                  <small>
+                    {show && <IconCheck size={15} />} {c}
+                  </small>
                 </button>
               );
             })}

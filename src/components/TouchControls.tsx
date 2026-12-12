@@ -6,22 +6,23 @@ interface Props {
   engine: Engine | null;
 }
 
+const ARROWS = [
+  { r: 0, t: "translateY(calc(var(--tc-joy) * -0.36))" },
+  { r: 90, t: "translateX(calc(var(--tc-joy) * 0.36))" },
+  { r: 180, t: "translateY(calc(var(--tc-joy) * 0.36))" },
+  { r: 270, t: "translateX(calc(var(--tc-joy) * -0.36))" },
+];
+
 export default function TouchControls({ engine }: Props) {
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
+  const [down, setDown] = useState<Record<string, boolean>>({});
   const baseRef = useRef<HTMLDivElement>(null);
   const joyId = useRef<number | null>(null);
   const lookId = useRef<number | null>(null);
   const lookLast = useRef({ x: 0, y: 0 });
 
-  const joyStart = (e: React.PointerEvent) => {
-    if (joyId.current !== null) return;
-    joyId.current = e.pointerId;
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
-    setKnob({ x: 0, y: 0, active: true });
-  };
-
-  const joyMove = (e: React.PointerEvent) => {
-    if (e.pointerId !== joyId.current || !baseRef.current) return;
+  const joyAt = (e: React.PointerEvent) => {
+    if (!baseRef.current) return;
     const r = baseRef.current.getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
@@ -35,6 +36,18 @@ export default function TouchControls({ engine }: Props) {
     }
     setKnob({ x: dx, y: dy, active: true });
     engine?.setMove(dx / max, -dy / max);
+  };
+
+  const joyStart = (e: React.PointerEvent) => {
+    if (joyId.current !== null) return;
+    joyId.current = e.pointerId;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    setKnob({ x: 0, y: 0, active: true });
+  };
+
+  const joyMove = (e: React.PointerEvent) => {
+    if (e.pointerId !== joyId.current) return;
+    joyAt(e);
   };
 
   const joyEnd = (e: React.PointerEvent) => {
@@ -60,10 +73,18 @@ export default function TouchControls({ engine }: Props) {
     if (e.pointerId === lookId.current) lookId.current = null;
   };
 
+  // squish feedback: :active is unreliable on iOS once pointer capture is in play
+  const press = (k: string, on: boolean) => setDown((d) => (!!d[k] === on ? d : { ...d, [k]: on }));
+  const release = (k: string) => ({
+    onPointerUp: () => press(k, false),
+    onPointerCancel: () => press(k, false),
+    onPointerLeave: () => press(k, false),
+  });
+
   return (
     // Sits BELOW the HUD (z-20) on purpose: the look area covers the whole screen,
     // so the HUD's own buttons (craft, words, hotbar) must receive taps first.
-    <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 15, touchAction: "none" }}>
+    <div className="tc-root absolute inset-0 pointer-events-none" style={{ zIndex: 15, touchAction: "none" }}>
       {/* look area — full screen, behind every other control */}
       <div
         className="absolute inset-0 pointer-events-auto"
@@ -74,68 +95,77 @@ export default function TouchControls({ engine }: Props) {
       />
 
       {/* joystick */}
-      <div className="pointer-events-auto absolute left-5 bottom-20">
-        <div
-          ref={baseRef}
-          className="w-32 h-32 rounded-full border-4 border-white/35 bg-white/10 relative"
-          onPointerDown={joyStart}
-          onPointerMove={joyMove}
-          onPointerUp={joyEnd}
-          onPointerCancel={joyEnd}
-        >
-          <div
-            className="absolute w-14 h-14 rounded-full bg-white/60 border-2 border-white/80"
-            style={{
-              left: "50%",
-              top: "50%",
-              transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))`,
-              boxShadow: knob.active ? "0 0 18px rgba(255,255,255,0.5)" : "none",
-            }}
-          />
-          <span className="absolute -top-7 left-1/2 -translate-x-1/2 text-[10px] font-black tracking-widest text-white/60 pixel-shadow">
-            MOVE
+      <div
+        ref={baseRef}
+        data-joystick=""
+        className={`tc-joy ${knob.active ? "is-active" : ""}`}
+        onPointerDown={joyStart}
+        onPointerMove={joyMove}
+        onPointerUp={joyEnd}
+        onPointerCancel={joyEnd}
+      >
+        {ARROWS.map((a) => (
+          <span key={a.r} className="tc-joy-arrow" style={{ transform: `${a.t} rotate(${a.r}deg)` }}>
+            <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true">
+              <path d="M2.500 9.500L7 4.500l4.500 5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </span>
-        </div>
+        ))}
+        <div
+          className="tc-knob"
+          style={{ transform: `translate(calc(-50% + ${knob.x}px), calc(-50% + ${knob.y}px))` }}
+        />
       </div>
 
-      {/* action buttons */}
-      <div className="pointer-events-auto absolute right-4 bottom-24 flex items-end gap-3">
+      {/* action buttons: jump in the corner under the thumb, break and use fanned around it */}
+      <div className="tc-actions">
         <button
-          className="w-16 h-16 rounded-full wc-btn wc-btn-red p-0!"
+          className={`tc-btn tc-break ${down.b ? "is-down" : ""}`}
           onPointerDown={(e) => {
             e.preventDefault();
+            press("b", true);
             engine?.breakBlock();
           }}
+          {...release("b")}
           aria-label="Break"
         >
-          <IconPick size={28} />
+          <IconPick size={34} mono />
         </button>
         <button
-          className="w-16 h-16 rounded-full wc-btn wc-btn-green p-0!"
+          className={`tc-btn tc-use ${down.u ? "is-down" : ""}`}
           onPointerDown={(e) => {
             e.preventDefault();
+            press("u", true);
             engine?.useAction();
           }}
+          {...release("u")}
           aria-label="Use or place"
         >
-          <IconHand size={28} />
+          <IconHand size={34} />
         </button>
         <button
-          className="w-20 h-20 rounded-full wc-btn wc-btn-blue p-0!"
+          className={`tc-btn tc-jump ${down.j ? "is-down" : ""}`}
           onPointerDown={(e) => {
             e.preventDefault();
-            (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+            (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+            press("j", true);
             engine?.jump();
             // held state is separate from the hop above — it's what lets
             // climbing a ladder work by holding this button down, the same
             // way holding Space does on a keyboard
             engine?.setClimb(true);
           }}
-          onPointerUp={() => engine?.setClimb(false)}
-          onPointerCancel={() => engine?.setClimb(false)}
+          onPointerUp={() => {
+            press("j", false);
+            engine?.setClimb(false);
+          }}
+          onPointerCancel={() => {
+            press("j", false);
+            engine?.setClimb(false);
+          }}
           aria-label="Jump"
         >
-          <IconArrowUp size={34} />
+          <IconArrowUp size={42} />
         </button>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { checkParentPin, hasParentPin, setParentPin } from "../game/parentPin";
 import { sfx } from "../game/audio";
+import { IconBackspace, IconLock } from "./icons";
 
 interface ParentPinGateProps {
   /** heading shown once a PIN already exists and this is a plain unlock */
@@ -118,51 +119,52 @@ export function ParentPinGate({ title, reason, forceCreate, onUnlock, onCancel }
           : "Enter the same 4 digits again.";
 
   return (
-    <div className="text-center">
-      <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">{heading}</h2>
-      <p className="text-xs font-bold text-white/60 mt-1">{helper}</p>
+    <div className="pin-gate text-center">
+      <div className="pin-info">
+      <span className="pin-lock">
+        <IconLock size={20} />
+      </span>
+      <h2 className="cc-title text-2xl sm:text-[28px] mt-2">{heading}</h2>
+      <p className="text-[13px] cc-sub mt-1 max-w-[280px] mx-auto leading-snug">{helper}</p>
       {mode === "grownup" ? (
-        <div className="mt-4 font-display text-3xl text-[#ffd83d] pixel-shadow h-9">{answer || "?"}</div>
+        <div className="mt-3">
+          <span className="pin-answer">{answer || "?"}</span>
+        </div>
       ) : (
-        <div className="flex justify-center gap-3 mt-4">
+        <div className="pin-dots mt-4">
           {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="w-4 h-4 rounded-full border-2 border-white/50"
-              style={{ background: i < digits.length ? "#ffd83d" : "transparent" }}
-            />
+            <i key={i} className={i < digits.length ? "is-on" : ""} />
           ))}
         </div>
       )}
-      {error && <p className="mt-2 text-[11px] font-bold text-[#ff9a9a]">{error}</p>}
-      <div className="grid grid-cols-3 gap-2 mt-4 max-w-[220px] mx-auto">
+      <p key={error} className={`pin-error mt-2 ${error ? "anim-wobble" : ""}`}>{error || "\u00a0"}</p>
+      </div>
+      <div className="pin-pad">
         {KEYS.map((d) => (
-          <button key={d} className="wc-btn py-3 text-base" onClick={() => press(d)}>
+          <button key={d} className="wc-btn wc-btn-soft pin-key" onClick={() => press(d)}>
             {d}
           </button>
         ))}
         <div />
-        <button className="wc-btn py-3 text-base" onClick={() => press("0")}>
+        <button className="wc-btn wc-btn-soft pin-key" onClick={() => press("0")}>
           0
         </button>
-        <button className="wc-btn py-3 text-base" onClick={backspace} aria-label="Delete">
-          ⌫
+        <button className="wc-btn wc-btn-soft pin-key" onClick={backspace} aria-label="Delete">
+          <IconBackspace size={22} />
         </button>
       </div>
-      {mode === "grownup" && (
-        <button
-          className="wc-btn wc-btn-green mt-3 px-5 py-2.5 text-sm"
-          disabled={!answer}
-          onClick={submitChallenge}
-        >
-          OK
-        </button>
-      )}
-      {onCancel && (
-        <button className="wc-btn mt-4 px-4 py-2 text-sm" onClick={onCancel}>
-          Back
-        </button>
-      )}
+      <div className="pin-actions">
+        {onCancel && (
+          <button className="wc-btn wc-btn-soft pin-action" onClick={onCancel}>
+            Back
+          </button>
+        )}
+        {mode === "grownup" && (
+          <button className="wc-btn wc-btn-green pin-action" disabled={!answer} onClick={submitChallenge}>
+            OK
+          </button>
+        )}
+      </div>
     </div>
   );
 }
