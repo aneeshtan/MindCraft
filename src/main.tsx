@@ -5,6 +5,7 @@ import "./hud.css";
 import App from "./App.tsx";
 import { isNative } from "./native/platform";
 import { restoreNativeStorage, startNativeMirror } from "./native/persist";
+import { applyThemeToDocument } from "./game/theme";
 
 async function boot() {
   if (isNative()) {
@@ -23,6 +24,9 @@ async function boot() {
       /* status bar plugin optional */
     }
   }
+
+  // after the native restore, so a saved theme choice is honoured
+  applyThemeToDocument();
 
   ReactDOM.createRoot(document.getElementById("root")!).render(<App />);
 
