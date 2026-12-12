@@ -8,7 +8,7 @@
     />
     <title>Wordcraft — Learn Words, Build Worlds</title>
     <meta name="description" content="An infinite block world to explore. Say 5 new words every day to unlock awards!" />
-    <meta name="theme-color" content="#4f8f2f" />
+    <meta name="theme-color" content="#ffb3d9" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -23,13 +23,57 @@
       #root {
         height: 100%;
         margin: 0;
-        background: #0d1117;
+        /* cotton-candy sky from the very first frame — no dark flash before the world paints */
+        background: #d9c9ff linear-gradient(180deg, #a9dcff 0%, #d9c9ff 52%, #ffc9e3 100%);
         overscroll-behavior: none;
+      }
+      #root {
+        background: none;
+      }
+      /* three bouncing candy drops while the world wakes up (React replaces them) */
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+      }
+      .boot i {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 3px solid #fff;
+        background: #ff8fc7;
+        box-shadow: 0 6px 12px rgba(120, 80, 170, 0.3);
+        animation: bootHop 0.9s ease-in-out infinite;
+      }
+      .boot i:nth-child(2) {
+        background: #ffc857;
+        animation-delay: 0.12s;
+      }
+      .boot i:nth-child(3) {
+        background: #8fd3ff;
+        animation-delay: 0.24s;
+      }
+      @keyframes bootHop {
+        0%,
+        100% {
+          transform: translateY(0) scale(1.05, 0.95);
+        }
+        45% {
+          transform: translateY(-18px) scale(0.95, 1.05);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot i {
+          animation: none;
+        }
       }
     </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" role="status" aria-label="Loading"><i></i><i></i><i></i></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
