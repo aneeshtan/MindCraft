@@ -3,7 +3,7 @@ import type { Engine } from "../game/engine";
 import {
   getTodaySet, recordWord, recordSentence, WORDS, type DailyWord, type SentenceDef, type TodaySet, type Achievement, loadStats,
 } from "../game/words";
-import { speak, stopSpeak, sfx } from "../game/audio";
+import { speak, stopSpeak, sfx, music } from "../game/audio";
 import { IconMic, IconSpeaker, IconX, IconStar, IconCheck, IconTrophy, IconLock, IconSparkle } from "./icons";
 import { Confetti } from "./Screens";
 import { isNative } from "../native/platform";
@@ -56,6 +56,37 @@ export function listenForSpeech(opts: {
   onDone: (heard: string, reason: ListenReason) => void;
   maxMs?: number;
   /** word on screen — the native backend biases recognition toward it */
+  target?: string;
+}): ListenHandle {
+  // The background music must be silent while the microphone is open, or the
+  // recogniser hears the music box instead of the child.
+  music.setListening(true);
+  let open = true;
+  const release = () => {
+    if (!open) return;
+    open = false;
+    music.setListening(false);
+  };
+  const handle = listenRaw({
+    ...opts,
+    onDone: (heard, reason) => {
+      release();
+      opts.onDone(heard, reason);
+    },
+  });
+  return {
+    ...handle,
+    stop: () => {
+      release();
+      handle.stop();
+    },
+  };
+}
+
+function listenRaw(opts: {
+  onPartial?: (text: string) => void;
+  onDone: (heard: string, reason: ListenReason) => void;
+  maxMs?: number;
   target?: string;
 }): ListenHandle {
   // native build: hand off to SFSpeechRecognizer, same contract
@@ -264,12 +295,13 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
   const [taps, setTaps] = useState<number[]>([]);
   const [partial, setPartial] = useState("");
   const [tries, setTries] = useState(0);
+  const [quiets, setQuiets] = useState(0);
   const [micBlocked, setMicBlocked] = useState(false);
   const [sounding, setSounding] = useState(false);
   const handleRef = useRef<ListenHandle | null>(null);
   const sr = useMemo(() => speechSupported(), []) && !micBlocked;
   // after a few honest attempts, always offer a way through
-  const showLetters = !sr || tries >= 3;
+  const showLetters = !sr || tries >= 3 || quiets >= 2;
   const letters = useMemo(() => word.replace(/[^a-z]/gi, "").toUpperCase().split(""), [word]);
   const [scrambled] = useState(() =>
     letters.map((ch, i) => ({ ch, i })).sort(() => Math.random() - 0.5)
@@ -376,7 +408,9 @@ export function SayWordCard({ word, emoji, autoPlay = true, tolerance, onResult,
           return;
         }
         if (reason === "silent") {
-          // nothing was heard — never score that as a wrong answer
+          // nothing was heard — never score that as a wrong answer, but a
+          // mic that keeps hearing nothing must still lead to the letter tiles
+          setQuiets((n) => n + 1);
           setStatus("quiet");
           return;
         }
@@ -592,6 +626,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
   const [highlight, setHighlight] = useState(-1);
   const [status, setStatus] = useState<"idle" | "reading" | "say" | "listening" | "success" | "retry" | "quiet">("idle");
   const [tries, setTries] = useState(0);
+  const [quiets, setQuiets] = useState(0);
   const handleRef = useRef<ListenHandle | null>(null);
   const ivRef = useRef<number | null>(null);
   const sr = speechSupported();
@@ -675,6 +710,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
           return;
         }
         if (reason === "silent") {
+          setQuiets((n) => n + 1);
           setStatus("quiet");
           return;
         }
@@ -718,7 +754,7 @@ export function SentenceCard({ sentence, tolerance, onResult }: { sentence: Sent
                 <IconMic size={20} /> {status === "listening" ? "Listening…" : "Say it"}
               </button>
             )}
-            {status !== "reading" && (!sr || tries >= 3) && (
+            {status !== "reading" && (!sr || tries >= 3 || quiets >= 2) && (
               <button className="wc-btn wc-btn-sun lp-sbtn" onClick={() => onResult(true)}>
                 <IconCheck size={20} /> They said it!
               </button>
@@ -760,7 +796,7 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
   useEffect(() => {
     if (allDone && !celebrated) {
       setCelebrated(true);
-      sfx.fanfare();
+      sfx.allDone();
       engine?.launchFireworks(3);
       void onAwardsUnlocked;
     }

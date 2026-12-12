@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Engine, type HudData, type DeathStats, type FriendInfo } from "./game/engine";
 import { B, hotbarFor, BLOCK_NAME, FOOD_ITEMS, type Recipe, type Trade } from "./game/blocks";
 import { getBlockIcon } from "./game/textures";
-import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak } from "./game/audio";
+import { initAudio, setMuted as setAudioMuted, isMuted, sfx, speak, music } from "./game/audio";
 import {
   getTodaySet, getStats, saveStats, findNewAchievements, recordWord, recordSentence, addChestOpened,
   addWoolSheared, addMinigameWin, markHorseTamed, difficultyFor, resetProgress, WORDS, type Achievement, type Stats,
@@ -45,6 +45,14 @@ export default function App() {
 
   const [screen, setScreen] = useState<"title" | "game">("title");
   const [hud, setHud] = useState<HudData | null>(null);
+
+  // The music follows where the child is: a cosy theme on the menu, a bright
+  // one by day, a dreamy one at night, a soft one in the rain.
+  const musicMood =
+    screen === "title" ? "title" : hud?.raining ? "rain" : (hud?.night ?? 0) > 0.5 ? "night" : "day";
+  useEffect(() => {
+    music.setMood(musicMood);
+  }, [musicMood]);
   const [paused, setPaused] = useState(false);
   const [showLearn, setShowLearn] = useState(false);
   const [showAwards, setShowAwards] = useState(false);
@@ -136,7 +144,7 @@ export default function App() {
       const eng = engineRef.current;
       eng?.applyUnlocks(next.claimed);
       eng?.launchFireworks(2);
-      sfx.fanfare();
+      sfx.award();
       newly.forEach((a) => addToast(a.name, `Prize unlocked: ${a.rewardName}!`, "award"));
     },
     [addToast]
