@@ -22,8 +22,9 @@ import { loadIdentity, rerollIdentity, type Identity } from "./net/names";
 import {
   TitleScreen, PauseScreen, DeathScreen, HelpScreen, AwardsScreen, MyWordsScreen, CraftPanel, TradePanel,
   ParentDashboard, Toasts, PortraitOverlay, LimitOverlay, type ToastData,
+  Sheet, Veil,
 } from "./components/Screens";
-import { IconX, IconInstall } from "./components/icons";
+import { IconChest, IconGamepad, IconInstall, IconStar } from "./components/icons";
 import { isNative } from "./native/platform";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -604,7 +605,7 @@ export default function App() {
   const inGame = screen === "game";
 
   return (
-    <div className="fixed inset-0 overflow-hidden bg-[#10131a]">
+    <div className="fixed inset-0 overflow-hidden" style={{ background: "var(--cc-boot)" }}>
       <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ zIndex: 0 }} />
 
       {inGame && (
@@ -645,15 +646,21 @@ export default function App() {
           {traderMsg && !overlayOpen && (
             <div key={traderMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 pointer-events-none" style={{ zIndex: 26 }}>
               <div className="anim-bubble flex items-end gap-2">
-                {/* blocky trader face */}
-                <div className="w-12 h-12 shrink-0 border-2 border-black relative" style={{ background: "#d8a878" }}>
-                  <span className="absolute left-1.5 top-3 w-2 h-2.5 bg-[#2b4a8a]" />
-                  <span className="absolute right-1.5 top-3 w-2 h-2.5 bg-[#2b4a8a]" />
-                  <span className="absolute left-1 top-1.5 right-1 h-1 bg-[#4a3320]" />
-                  <span className="absolute left-1/2 -translate-x-1/2 top-5 w-2.5 h-4 bg-[#c9955f]" />
+                {/* a round, friendly trader face */}
+                <div
+                  className="w-14 h-14 shrink-0 rounded-full relative border-[3px] border-white"
+                  style={{ background: "linear-gradient(180deg,#ffe1c8,#ffc6a8)", boxShadow: "0 0 0 2.5px var(--cc-line), 0 6px 12px rgba(120,80,170,0.25)" }}
+                  aria-hidden="true"
+                >
+                  <span className="absolute left-0 right-0 -top-1 h-5 rounded-t-full" style={{ background: "#9b7bf0" }} />
+                  <span className="absolute left-[13px] top-[24px] w-2 h-2.5 rounded-full bg-cc-ink" />
+                  <span className="absolute right-[13px] top-[24px] w-2 h-2.5 rounded-full bg-cc-ink" />
+                  <span className="absolute left-[7px] top-[32px] w-2.5 h-1.5 rounded-full bg-cc-pink-deep opacity-50" />
+                  <span className="absolute right-[7px] top-[32px] w-2.5 h-1.5 rounded-full bg-cc-pink-deep opacity-50" />
+                  <span className="absolute left-1/2 -translate-x-1/2 top-[33px] w-3.5 h-2 rounded-b-full border-b-[3px] border-cc-ink" />
                 </div>
-                <div className="wc-panel speech-tail px-3.5 py-2.5 max-w-[240px]" style={{ background: "rgba(16,18,26,0.95)" }}>
-                  <p className="font-display text-[13px] text-[#ffe9a8] pixel-shadow leading-snug">{traderMsg.text}</p>
+                <div className="wc-bubble px-4 py-2.5 max-w-[260px] mb-3">
+                  <p className="text-base text-cc-ink leading-snug">{traderMsg.text}</p>
                 </div>
               </div>
             </div>
@@ -679,14 +686,14 @@ export default function App() {
       {inGame && dmgKey > 0 && (
         <div
           key={dmgKey}
-          className="anim-dmg absolute inset-0 pointer-events-none"
-          style={{ zIndex: 30, background: "radial-gradient(ellipse at center, transparent 40%, rgba(210,0,0,0.6) 100%)" }}
+          className="anim-dmg wc-ouch absolute inset-0 pointer-events-none"
+          style={{ zIndex: 30 }}
         />
       )}
       {inGame && hud && hud.hearts <= 3 && hud.hearts > 0 && (
         <div
-          className="absolute inset-0 pointer-events-none"
-          style={{ zIndex: 29, background: "radial-gradient(ellipse at center, transparent 55%, rgba(210,0,0,0.35) 100%)" }}
+          className="wc-low absolute inset-0 pointer-events-none"
+          style={{ zIndex: 29 }}
         />
       )}
 
@@ -697,7 +704,8 @@ export default function App() {
         <div className="absolute inset-0 flex items-end sm:items-center justify-center p-4 pb-28 sm:pb-4 pointer-events-none" style={{ zIndex: 55 }}>
           <div className="pointer-events-auto w-full max-w-md">
             <div className="text-center mb-2">
-              <span className="wc-panel px-3 py-1.5 font-display text-sm text-[#6ee7ff] pixel-shadow anim-pop inline-block">
+              <span className="wc-chip px-4 py-1.5 font-display text-base text-cc-blue-ink anim-pop" style={{ fontWeight: 400 }}>
+                <IconStar size={17} className="text-cc-sun" />
                 {discovery.isNew ? "New Word Discovered!" : "You found a word!"}
               </span>
             </div>
@@ -721,10 +729,11 @@ export default function App() {
 
       {/* word chest challenge */}
       {chest && (
-        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 58, background: "rgba(6,8,16,0.6)" }}>
+        <Veil z={58}>
           <div className="w-full max-w-md">
             <div className="text-center mb-2">
-              <span className="wc-panel px-3 py-1.5 font-display text-sm text-[#ffd83d] pixel-shadow anim-pop inline-block" style={{ borderColor: "#ffd83d" }}>
+              <span className="wc-chip px-4 py-1.5 font-display text-base text-cc-sun-ink anim-pop" style={{ fontWeight: 400, boxShadow: "0 0 0 2.5px #ffd97a, 0 4px 10px rgba(120,80,170,0.22)" }}>
+                <IconChest size={18} />
                 Word Chest! Say the word to open it
               </span>
             </div>
@@ -757,7 +766,7 @@ export default function App() {
               }}
             />
           </div>
-        </div>
+        </Veil>
       )}
 
       {screen === "title" && (
@@ -792,6 +801,11 @@ export default function App() {
           }}
           onInstall={handleInstall}
           onToggleMute={toggleMute}
+          onCollection={() => {
+            sfx.click();
+            setStats(getStats());
+            setShowMyWords(true);
+          }}
         />
       )}
 
@@ -903,48 +917,39 @@ export default function App() {
       )}
 
       {showGamesPicker && (
-        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-          <div className="wc-panel p-6 w-full max-w-sm anim-pop relative text-center">
-            <button className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" onClick={() => setShowGamesPicker(false)} aria-label="Close">
-              <IconX size={15} />
-            </button>
-            <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">Play &amp; Learn</h2>
-            <p className="text-[11px] font-bold text-white/50 mt-1">Pick a game!</p>
-            <div className="mt-4 flex flex-col gap-2.5">
+        <Sheet
+          width="max-w-md short:max-w-2xl"
+          tone="mint"
+          icon={<IconGamepad size={24} />}
+          title="Play &amp; Learn"
+          sub="Pick a game!"
+          onClose={() => setShowGamesPicker(false)}
+        >
+          <div className="flex flex-col short:flex-row gap-3">
+            {([
+              ["counting", "🐑", "Counting Meadow", "Count the fluffy friends", "wc-btn-green"],
+              ["colors", "🎨", "Color Sort", "Match every color", "wc-btn-blue"],
+              ["addition", "➕", "Addition Adventure", "Add them all up", "wc-btn-pink"],
+            ] as const).map(([id, emoji, name, hint, tone]) => (
               <button
-                className="wc-btn wc-btn-green py-4 text-lg"
+                key={id}
+                className={`wc-btn ${tone} short:flex-1 short:flex-col min-h-[76px] px-4 text-xl short:text-base`}
+                style={{ borderRadius: 26, justifyContent: "flex-start", gap: "0.85rem" }}
                 onClick={() => {
                   sfx.click();
                   setShowGamesPicker(false);
-                  setActiveGame("counting");
+                  setActiveGame(id);
                 }}
               >
-                🐑 Counting Meadow
+                <span className="text-4xl leading-none" style={{ textShadow: "none" }}>{emoji}</span>
+                <span className="flex flex-col items-start short:items-center text-left short:text-center leading-tight">
+                  {name}
+                  <span className="font-sans font-extrabold text-sm opacity-95">{hint}</span>
+                </span>
               </button>
-              <button
-                className="wc-btn wc-btn-blue py-4 text-lg"
-                onClick={() => {
-                  sfx.click();
-                  setShowGamesPicker(false);
-                  setActiveGame("colors");
-                }}
-              >
-                🎨 Color Sort
-              </button>
-              <button
-                className="wc-btn py-4 text-lg"
-                style={{ borderColor: "#ff8ab0" }}
-                onClick={() => {
-                  sfx.click();
-                  setShowGamesPicker(false);
-                  setActiveGame("addition");
-                }}
-              >
-                ➕ Addition Adventure
-              </button>
-            </div>
+            ))}
           </div>
-        </div>
+        </Sheet>
       )}
 
       {activeGame === "counting" && (
@@ -1044,26 +1049,27 @@ export default function App() {
       {portrait && touch && <PortraitOverlay />}
 
       {showInstall && (
-        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 90, background: "rgba(6,8,16,0.78)" }}>
-          <div className="wc-panel w-full max-w-md p-6 anim-pop relative">
-            <button onClick={() => setShowInstall(false)} className="absolute top-2.5 right-2.5 wc-btn px-2.5 py-2" aria-label="Close">
-              <IconX size={15} />
-            </button>
-            <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
-              <IconInstall size={24} /> Install on this iPad
-            </h2>
-            <ol className="mt-4 space-y-3 text-sm font-bold text-white/85 list-decimal list-inside">
-              <li>Open Wordcraft in <b className="text-[#6ee7ff]">Safari</b>.</li>
-              <li>Tap the <b className="text-[#6ee7ff]">Share</b> button (square with an up arrow).</li>
-              <li>Tap <b className="text-[#6ee7ff]">“Add to Home Screen”</b>.</li>
-              <li>Tap <b className="text-[#6ee7ff]">Add</b> — it now opens full-screen like an app!</li>
-            </ol>
-            <p className="mt-3 text-xs font-bold text-white/55">After the first visit it even works offline.</p>
-            <button className="wc-btn wc-btn-green w-full py-3 mt-4" onClick={() => { sfx.click(); setShowInstall(false); }}>
-              Got it!
-            </button>
-          </div>
-        </div>
+        <Sheet z={90} width="max-w-md" tone="blue" icon={<IconInstall size={24} />} title="Install on this iPad" onClose={() => setShowInstall(false)}>
+          <ol className="flex flex-col gap-2">
+            {[
+              <>Open Wordcraft in <b className="text-cc-blue-ink">Safari</b>.</>,
+              <>Tap the <b className="text-cc-blue-ink">Share</b> button (square with an up arrow).</>,
+              <>Tap <b className="text-cc-blue-ink">“Add to Home Screen”</b>.</>,
+              <>Tap <b className="text-cc-blue-ink">Add</b> — it now opens full-screen like an app!</>,
+            ].map((step, i) => (
+              <li key={i} className="wc-card px-3 py-2.5 flex items-center gap-3 text-[15px] font-bold text-cc-ink">
+                <span className="w-8 h-8 shrink-0 rounded-full grid place-items-center font-display text-white" style={{ background: "linear-gradient(180deg,#a9deff,#6cbdf7)", boxShadow: "0 2.5px 0 #4497dc" }}>
+                  {i + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3 text-sm font-bold text-cc-ink-mid">After the first visit it even works offline.</p>
+          <button className="wc-btn wc-btn-green w-full min-h-[52px] text-lg mt-4" onClick={() => { sfx.click(); setShowInstall(false); }}>
+            Got it!
+          </button>
+        </Sheet>
       )}
     </div>
   );

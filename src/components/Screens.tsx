@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { DeathStats } from "../game/engine";
 import {
   ACHIEVEMENTS, WORDS, masteryOf, playSecToday, todayKey, type Stats, type Settings, type VocabWord,
@@ -10,10 +10,331 @@ import { ParentPinGate } from "./ParentPin";
 import { SayWordCard } from "./LearnPanel";
 import {
   ACH_ICON, IconBook, IconCheck, IconChest, IconClock, IconFriends, IconGamepad, IconGear, IconHammer, IconHeart,
-  IconInstall, IconLeaf, IconMic, IconPlay, IconRotate, IconShield, IconSound, IconSpeaker, IconStar, IconTrophy,
-  IconX,
+  IconInstall, IconLeaf, IconMic, IconPause, IconPlay, IconRotate, IconShield, IconSound, IconSpeaker, IconStar,
+  IconTrophy, IconX,
 } from "./icons";
 
+// ---------------- LOCAL ICONS & SHAPES ----------------
+// (kept here rather than in icons.tsx, which belongs to the in-game HUD)
+const svgBase = {
+  viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2.6,
+  strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true,
+};
+function IconQuestion({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} {...svgBase} strokeWidth={3}>
+      <path d="M8.2 8.6a3.9 3.9 0 1 1 5.9 3.3c-1.3.8-2.1 1.5-2.1 3.1" />
+      <circle cx="12" cy="19.2" r="0.6" fill="currentColor" />
+    </svg>
+  );
+}
+function IconNewWorld({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} {...svgBase}>
+      <circle cx="10.5" cy="13.5" r="7" />
+      <path d="M4 12c2.5 1.4 4.5-.6 6 .8s1 3.7 3.2 4.2M9 6.8c.8 1.7 2.9 1.5 3.9 3" />
+      <path d="M19 2.5v5M16.5 5h5" strokeWidth={2.8} />
+    </svg>
+  );
+}
+function IconBang({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} {...svgBase} strokeWidth={3.4}>
+      <path d="M12 5v8" />
+      <circle cx="12" cy="18.6" r="0.7" fill="currentColor" />
+    </svg>
+  );
+}
+function IconArrow({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} {...svgBase} strokeWidth={3}>
+      <path d="M4 12h15M13.5 6l6 6-6 6" />
+    </svg>
+  );
+}
+function IconLock({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} {...svgBase}>
+      <rect x="5" y="10.5" width="14" height="10" rx="3.5" fill="currentColor" fillOpacity={0.25} />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    </svg>
+  );
+}
+/** A soft candy heart — deliberately not IconHeart, whose exact colours are the HUD's health hearts. */
+function CandyHeart({ size = 18, color = "#ff8fc7", style }: { size?: number; color?: string; style?: CSSProperties }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={style}>
+      <path
+        d="M12 20.5s-7.6-4.6-9.3-9.4C1.5 7.3 3.7 4 7 4c2.2 0 3.9 1.3 5 2.8C13.1 5.3 14.8 4 17 4c3.3 0 5.5 3.3 4.3 7.1-1.7 4.8-9.3 9.4-9.3 9.4z"
+        fill={color}
+        stroke="#fff"
+        strokeWidth={2}
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+// ---------------- PUFF, THE COTTON-CANDY MASCOT ----------------
+export type PuffMood = "happy" | "wow" | "oops" | "sleepy";
+
+/**
+ * Puff is a little cloud of pink cotton candy on a paper cone. Pure SVG + CSS:
+ * blinks, bobs, follows your finger with its eyes and boings when tapped.
+ */
+export function Puff({ size = 120, mood = "happy", bob = true }: { size?: number; mood?: PuffMood; bob?: boolean }) {
+  const uid = useId().replace(/:/g, "");
+  const ref = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || mood !== "happy") return;
+    const move = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height * 0.45);
+      const d = Math.hypot(dx, dy) || 1;
+      const k = Math.min(1, d / 160) * 2.4;
+      el.style.setProperty("--px", `${((dx / d) * k).toFixed(2)}px`);
+      el.style.setProperty("--py", `${((dy / d) * k).toFixed(2)}px`);
+    };
+    window.addEventListener("pointermove", move, { passive: true });
+    return () => window.removeEventListener("pointermove", move);
+  }, [mood]);
+  const ink = "#5a3e7a";
+  return (
+    <svg
+      ref={ref}
+      width={size}
+      height={size * 1.1}
+      viewBox="0 0 120 132"
+      className={bob ? "anim-bob" : undefined}
+      style={{ overflow: "visible" }}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`${uid}f`} x1="0" y1="8" x2="0" y2="98" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#ffe0f0" />
+          <stop offset="0.55" stopColor="#ffb3d9" />
+          <stop offset="1" stopColor="#ff8fc7" />
+        </linearGradient>
+        <linearGradient id={`${uid}c`} x1="0" y1="86" x2="0" y2="130" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="#fffaf0" />
+          <stop offset="1" stopColor="#ffe6c4" />
+        </linearGradient>
+        <clipPath id={`${uid}k`}>
+          <path d="M42 86h36L63 127q-3 5-6 0z" />
+        </clipPath>
+      </defs>
+      {/* soft ground shadow */}
+      <ellipse cx="60" cy="129" rx="22" ry="3.5" fill="rgba(120,80,170,0.22)" />
+      {/* paper cone with candy stripes */}
+      <path d="M42 86h36L63 127q-3 5-6 0z" fill={`url(#${uid}c)`} />
+      <g clipPath={`url(#${uid}k)`} stroke="#c9b3ff" strokeWidth="5" opacity="0.9">
+        <path d="M38 98l44-10M40 111l44-10M44 124l40-9" />
+      </g>
+      {/* fluff */}
+      <g fill={`url(#${uid}f)`}>
+        <circle cx="60" cy="58" r="35" />
+        <circle cx="31" cy="64" r="20" />
+        <circle cx="89" cy="64" r="20" />
+        <circle cx="40" cy="38" r="21" />
+        <circle cx="79" cy="36" r="22" />
+        <circle cx="60" cy="27" r="19" />
+        <circle cx="46" cy="82" r="15" />
+        <circle cx="75" cy="82" r="15" />
+      </g>
+      {/* sugar highlights */}
+      <g fill="#fff" opacity="0.55">
+        <ellipse cx="42" cy="28" rx="11" ry="6" transform="rotate(-28 42 28)" />
+        <circle cx="26" cy="54" r="4" />
+        <circle cx="86" cy="26" r="3" />
+      </g>
+      <path d="M72 20q10 2 14 11" stroke="#fff" strokeWidth="3" strokeLinecap="round" fill="none" opacity="0.6" />
+      {/* cheeks */}
+      <ellipse cx="36" cy="69" rx="7.5" ry="5" fill="#ff6fae" opacity="0.5" />
+      <ellipse cx="84" cy="69" rx="7.5" ry="5" fill="#ff6fae" opacity="0.5" />
+      {/* eyes */}
+      {mood === "sleepy" ? (
+        <g stroke={ink} strokeWidth="3.2" strokeLinecap="round" fill="none">
+          <path d="M41 59q6 5 12 0M67 59q6 5 12 0" />
+        </g>
+      ) : mood === "oops" ? (
+        <g stroke={ink} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" fill="none">
+          <path d="M42 54l9 5-9 5M78 54l-9 5 9 5" />
+        </g>
+      ) : (
+        <g className="puff-eyes">
+          <g className="puff-pupils">
+            <circle cx="47" cy="58" r={mood === "wow" ? 7.5 : 6.5} fill={ink} />
+            <circle cx="73" cy="58" r={mood === "wow" ? 7.5 : 6.5} fill={ink} />
+            <circle cx="44.8" cy="55.6" r="2.3" fill="#fff" />
+            <circle cx="70.8" cy="55.6" r="2.3" fill="#fff" />
+            <circle cx="49" cy="60.5" r="1.1" fill="#fff" opacity="0.8" />
+            <circle cx="75" cy="60.5" r="1.1" fill="#fff" opacity="0.8" />
+          </g>
+        </g>
+      )}
+      {/* mouth */}
+      {mood === "wow" ? (
+        <ellipse cx="60" cy="71" rx="5.5" ry="6.5" fill="#c8327e" />
+      ) : mood === "oops" ? (
+        <path d="M52 72q4-5 8 0t8 0" stroke={ink} strokeWidth="3" strokeLinecap="round" fill="none" />
+      ) : mood === "sleepy" ? (
+        <circle cx="60" cy="71" r="3" fill="#c8327e" />
+      ) : (
+        <path d="M52 67q8 10 16 0" stroke={ink} strokeWidth="3.2" strokeLinecap="round" fill="none" />
+      )}
+      {mood === "oops" && (
+        // a tiny plaster: all better soon
+        <g transform="rotate(-24 34 34)">
+          <rect x="22" y="30" width="24" height="9" rx="4.5" fill="#fff6dd" stroke="#f3c9a6" strokeWidth="1.5" />
+          <circle cx="31" cy="34.5" r="1" fill="#f3c9a6" />
+          <circle cx="37" cy="34.5" r="1" fill="#f3c9a6" />
+        </g>
+      )}
+      {mood === "sleepy" && (
+        <g fill="#9b7bf0" fontFamily="var(--font-display)" className="anim-floaty">
+          <text x="92" y="22" fontSize="15">z</text>
+          <text x="102" y="10" fontSize="11">z</text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+const BOOP_LINES = ["Hee hee!", "That tickles!", "Boop!", "Let's play!", "Yay, hi!", "So fluffy!"];
+
+/** Puff as a tappable friend: boings, throws hearts, says something new. */
+function PuffButton({ size, onLine }: { size: number; onLine: (line: string) => void }) {
+  const [boop, setBoop] = useState(0);
+  const [wow, setWow] = useState(false);
+  useEffect(() => {
+    if (!boop) return;
+    setWow(true);
+    const id = window.setTimeout(() => setWow(false), 900);
+    return () => window.clearTimeout(id);
+  }, [boop]);
+  return (
+    <button
+      type="button"
+      aria-label="Say hi to Puff"
+      className="relative shrink-0 cursor-pointer rounded-full"
+      style={{ width: size, height: size * 1.1 }}
+      onClick={() => {
+        sfx.pop();
+        setBoop((b) => b + 1);
+        onLine(BOOP_LINES[boop % BOOP_LINES.length]);
+      }}
+    >
+      <span key={boop} className={`block ${boop ? "anim-boing" : ""}`}>
+        <Puff size={size} mood={wow ? "wow" : "happy"} />
+      </span>
+      {boop > 0 &&
+        [0, 1, 2, 3, 4, 5].map((i) => {
+          const ang = -Math.PI / 2 + (i - 2.5) * 0.5;
+          const dist = size * 0.75;
+          return (
+            <span
+              key={`${boop}-${i}`}
+              className="burst-heart"
+              style={{
+                "--dx": `${Math.cos(ang) * dist}px`,
+                "--dy": `${Math.sin(ang) * dist}px`,
+                "--dr": `${(i - 2.5) * 14}deg`,
+                animationDelay: `${i * 0.04}s`,
+              } as CSSProperties}
+            >
+              <CandyHeart size={14 + (i % 3) * 5} color={["#ff8fc7", "#ffc857", "#9b7bf0"][i % 3]} />
+            </span>
+          );
+        })}
+    </button>
+  );
+}
+
+// ---------------- DIALOG SHELL ----------------
+type Tone = "pink" | "blue" | "mint" | "sun" | "lav" | "peach";
+const TONES: Record<Tone, [string, string, string]> = {
+  pink: ["#ffc2e2", "#ff8fc7", "#e866a8"],
+  blue: ["#a9deff", "#6cbdf7", "#4497dc"],
+  mint: ["#a6f2cf", "#5fdca6", "#36b884"],
+  sun: ["#ffe9a3", "#ffc857", "#e79f2c"],
+  lav: ["#d9c8ff", "#b79cf7", "#8f6fe0"],
+  peach: ["#ffdcc8", "#ffb48f", "#ea8a5e"],
+};
+const toneVars = (t: Tone): CSSProperties =>
+  ({ "--b1": TONES[t][0], "--b2": TONES[t][1], "--b3": TONES[t][2], "--btn-top": TONES[t][0], "--btn-bot": TONES[t][1], "--btn-edge": TONES[t][2] }) as CSSProperties;
+
+export function Badge({ tone = "pink", children, className = "" }: { tone?: Tone; children: ReactNode; className?: string }) {
+  return (
+    <span className={`wc-badge ${className}`} style={toneVars(tone)}>
+      {children}
+    </span>
+  );
+}
+
+/** The soft lavender/pink veil behind every dialog. */
+export function Veil({
+  z, veil = "", children, className = "",
+}: { z: number; veil?: "" | "pink" | "calm" | "solid"; children: ReactNode; className?: string }) {
+  return (
+    <div className={`wc-veil ${veil ? `wc-veil-${veil}` : ""} ${className}`} style={{ zIndex: z }}>
+      {children}
+    </div>
+  );
+}
+
+export function CloseButton({ onClose, className = "" }: { onClose: () => void; className?: string }) {
+  return (
+    <button className={`wc-close ${className}`} onClick={onClose} aria-label="Close">
+      <IconX size={20} strokeWidth={3.4} />
+    </button>
+  );
+}
+
+/** A cream dialog with a fixed header (icon badge, title, round close button) and a scrolling body. */
+export function Sheet({
+  z = 65, veil = "", width = "max-w-lg", tone = "pink", icon, title, sub, onClose, children, over,
+}: {
+  z?: number;
+  veil?: "" | "pink" | "calm" | "solid";
+  width?: string;
+  tone?: Tone;
+  icon?: ReactNode;
+  title: ReactNode;
+  sub?: ReactNode;
+  onClose?: () => void;
+  children: ReactNode;
+  /** rendered above the dialog, inside the veil (nested prompts) */
+  over?: ReactNode;
+}) {
+  return (
+    <Veil z={z} veil={veil}>
+      <div className={`wc-panel wc-dialog ${width} anim-pop`}>
+        <div className="wc-dialog-head">
+          {icon && <Badge tone={tone}>{icon}</Badge>}
+          <div className="min-w-0 flex-1">
+            <h2 className="font-display text-[26px] short:text-xl leading-tight text-cc-ink">{title}</h2>
+            {sub && <p className="text-sm font-bold text-cc-ink-mid leading-snug">{sub}</p>}
+          </div>
+          {onClose && <CloseButton onClose={onClose} />}
+        </div>
+        <div className="wc-dialog-body">{children}</div>
+      </div>
+      {over}
+    </Veil>
+  );
+}
+
+function Stat({ icon, children, tone }: { icon: ReactNode; children: ReactNode; tone: string }) {
+  return (
+    <span className="wc-chip px-3 py-1.5 text-sm">
+      <span className={tone}>{icon}</span> {children}
+    </span>
+  );
+}
+
+// ---------------- TOASTS ----------------
 export interface ToastData {
   id: number;
   title: string;
@@ -23,28 +344,32 @@ export interface ToastData {
 
 export function Toasts({ items }: { items: ToastData[] }) {
   return (
-    <div className="absolute top-14 right-2 sm:right-3 flex flex-col gap-2 pointer-events-none" style={{ zIndex: 80 }}>
+    <div
+      className="absolute flex flex-col items-end gap-2 pointer-events-none"
+      style={{
+        zIndex: 80,
+        top: "calc(max(env(safe-area-inset-top), 8px) + 3.2rem)",
+        right: "max(env(safe-area-inset-right), 10px)",
+      }}
+      role="status"
+      aria-live="polite"
+    >
       {items.map((t) => (
-        <div
-          key={t.id}
-          className="anim-toast wc-panel px-3.5 py-2.5 w-64"
-          style={{
-            background: t.kind === "award" ? "rgba(74,60,10,0.94)" : t.kind === "warn" ? "rgba(90,26,26,0.94)" : "rgba(16,18,26,0.94)",
-            borderColor: t.kind === "award" ? "#ffd83d" : "#000",
-          }}
-        >
-          <p className="font-display text-[15px] leading-tight pixel-shadow flex items-center gap-2">
-            {t.kind === "award" ? <IconTrophy size={17} className="text-[#ffd83d] shrink-0" /> : <IconStar size={17} className="text-[#6ee7ff] shrink-0" />}
-            {t.title}
-          </p>
-          <p className="text-[12px] font-bold text-white/70 mt-0.5 leading-snug">{t.desc}</p>
+        <div key={t.id} className={`anim-toast wc-toast wc-toast-${t.kind}`}>
+          <Badge tone={t.kind === "award" ? "sun" : t.kind === "warn" ? "lav" : "blue"}>
+            {t.kind === "award" ? <IconTrophy size={21} /> : t.kind === "warn" ? <IconBang size={21} /> : <IconStar size={21} />}
+          </Badge>
+          <div className="min-w-0">
+            <p className="font-display text-base leading-tight text-cc-ink">{t.title}</p>
+            {t.desc && <p className="text-[13.5px] font-bold text-cc-ink-mid leading-snug mt-0.5">{t.desc}</p>}
+          </div>
         </div>
       ))}
     </div>
   );
 }
 
-const CONFETTI_COLORS = ["#ffd83d", "#7dff8a", "#6ee7ff", "#ff8ab0", "#b892ff", "#ffb347"];
+const CONFETTI_COLORS = ["#ff9ecb", "#ffc857", "#9eecc4", "#8fd3ff", "#c9b3ff", "#ffc6a8", "#ff6fae"];
 
 export function Confetti({ n = 50 }: { n?: number }) {
   const pieces = useMemo(
@@ -52,9 +377,10 @@ export function Confetti({ n = 50 }: { n?: number }) {
       Array.from({ length: n }, (_, i) => ({
         left: Math.random() * 100,
         delay: Math.random() * 0.5,
-        dur: 2.2 + Math.random() * 1.6,
+        dur: 2.4 + Math.random() * 1.8,
         color: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
         rot: Math.random() * 360,
+        round: i % 3 === 0,
       })),
     [n]
   );
@@ -70,6 +396,7 @@ export function Confetti({ n = 50 }: { n?: number }) {
             animationDelay: `${p.delay}s`,
             animationDuration: `${p.dur}s`,
             transform: `rotate(${p.rot}deg)`,
+            ...(p.round ? { width: 12, height: 12, borderRadius: 999 } : null),
           }}
         />
       ))}
@@ -81,6 +408,19 @@ export function fmtTime(sec: number): string {
   const m = Math.floor(sec / 60);
   const s = Math.floor(sec % 60);
   return `${m}:${`${s}`.padStart(2, "0")}`;
+}
+
+/** true on a phone held sideways, where height is the scarce thing */
+function useShort(): boolean {
+  const q = "(max-height: 520px)";
+  const [short, setShort] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setShort(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return short;
 }
 
 // ---------------- TITLE ----------------
@@ -101,187 +441,274 @@ interface TitleProps {
   onParents: () => void;
   onInstall: () => void;
   onToggleMute: () => void;
+  /** optional: open the collection of every word found so far */
+  onCollection?: () => void;
 }
 
 const SPLASHES = [
+  "Hi! I'm Puff!",
   "Say words, win treasure!",
-  "Now with bunny buddies!",
-  "Zombies hate mornings!",
-  "100% homework-free!",
+  "Bunny buddies want to play!",
+  "Sleepy zombies love naps!",
   "Caves full of words!",
-  "Pet a sheep today!",
+  "Pet a fluffy sheep today!",
+  "Tap me! I'm squishy!",
 ];
+
+const LOGO_COLORS = ["#ff6fae", "#ffb52e", "#36c48d", "#4aa8ee", "#9b7bf0", "#ff6fae", "#ffb52e", "#36c48d", "#4aa8ee"];
+const LOGO_TILT = [-5, 4, -3, 5, -4, 3, -5, 4, -3];
 
 const CLOUDS = [
-  { top: "8%", dur: 55, delay: -8, s: 1 },
-  { top: "16%", dur: 75, delay: -32, s: 0.7 },
-  { top: "26%", dur: 64, delay: -50, s: 1.25 },
+  { top: "24%", dur: 80, delay: -14, s: 0.8 },
+  { top: "33%", dur: 110, delay: -70, s: 0.5 },
+  { top: "40%", dur: 95, delay: -44, s: 0.65 },
+];
+const SPARKLES = [
+  { left: "7%", top: "30%", sz: 22, c: "#fff", d: 0 },
+  { left: "21%", top: "47%", sz: 14, c: "#fff3a6", d: 1.1 },
+  { left: "38%", top: "33%", sz: 18, c: "#fff", d: 0.6 },
+  { left: "58%", top: "42%", sz: 24, c: "#fff3a6", d: 1.7 },
+  { left: "74%", top: "28%", sz: 16, c: "#fff", d: 0.3 },
+  { left: "90%", top: "38%", sz: 20, c: "#ffe0f0", d: 2.2 },
+  { left: "47%", top: "56%", sz: 13, c: "#fff", d: 1.4 },
+];
+const FLOAT_HEARTS = [
+  { left: "14%", dur: 11, delay: -2, size: 22, c: "#ff8fc7" },
+  { left: "52%", dur: 13, delay: -7, size: 18, c: "#c9b3ff" },
+  { left: "68%", dur: 10, delay: -4.5, size: 24, c: "#ffc857" },
 ];
 
-function PixelCloud({ s }: { s: number }) {
+function TitleDecor() {
   return (
-    <svg width={130 * s} height={44 * s} viewBox="0 0 26 9" shapeRendering="crispEdges" style={{ opacity: 0.85 }}>
-      <path d="M2 6h2V4h2V2h3v1h2V1h4v2h2v1h3v1h2v3H2z" fill="#ffffff" />
-      <path d="M2 6h22v2H2z" fill="#dfe9f2" />
-    </svg>
+    <div className="decor inset-0 overflow-hidden" aria-hidden="true">
+      {CLOUDS.map((c, i) => (
+        <div
+          key={`c${i}`}
+          className="decor puff-cloud"
+          style={{ top: c.top, "--s": c.s, animationDuration: `${c.dur}s`, animationDelay: `${c.delay}s` } as CSSProperties}
+        />
+      ))}
+      {SPARKLES.map((s, i) => (
+        <span
+          key={`s${i}`}
+          className="decor sparkle"
+          style={{ left: s.left, top: s.top, "--sz": `${s.sz}px`, "--c": s.c, animationDelay: `${s.d}s` } as CSSProperties}
+        />
+      ))}
+      {FLOAT_HEARTS.map((h, i) => (
+        <span
+          key={`h${i}`}
+          className="decor float-heart"
+          style={{ left: h.left, animationDuration: `${h.dur}s`, animationDelay: `${h.delay}s` }}
+        >
+          <CandyHeart size={h.size} color={h.c} />
+        </span>
+      ))}
+    </div>
   );
 }
 
-function GrassCubeMascot() {
-  const side = "linear-gradient(180deg,#6faf4a 0 30%,#5c9a3c 30% 34%,#8a5f3c 34%)";
-  const face = (transform: string, bg: string, eyes = false) => (
-    <div className="cube-face border-[3px] border-black/25" style={{ transform, background: bg }}>
-      {eyes && (
-        <>
-          <span className="absolute left-[18%] top-[46%] w-[20%] h-[20%] bg-white border-2 border-black/60">
-            <span className="absolute right-0.5 bottom-0.5 w-1/2 h-1/2 bg-[#17331a]" />
-          </span>
-          <span className="absolute right-[18%] top-[46%] w-[20%] h-[20%] bg-white border-2 border-black/60">
-            <span className="absolute left-0.5 bottom-0.5 w-1/2 h-1/2 bg-[#17331a]" />
-          </span>
-          <span className="absolute left-1/2 top-[72%] w-[26%] h-[8%] -translate-x-1/2 bg-[#5c9a3c]" />
-        </>
-      )}
-    </div>
-  );
+function RoundBtn({ tone, icon, label, onClick }: { tone: Tone; icon: ReactNode; label: ReactNode; onClick: () => void }) {
   return (
-    <div className="anim-bob">
-      <div className="cube3d anim-cube" style={{ width: 92, height: 92 }}>
-        {face("translateZ(46px)", side, true)}
-        {face("rotateY(180deg) translateZ(46px)", side, true)}
-        {face("rotateY(90deg) translateZ(46px)", side)}
-        {face("rotateY(-90deg) translateZ(46px)", side)}
-        {face("rotateX(90deg) translateZ(46px)", "repeating-linear-gradient(45deg,#6faf4a 0 8px,#82c258 8px 16px)")}
-        {face("rotateX(-90deg) translateZ(46px)", "#6f4a2c")}
-      </div>
-    </div>
+    <button className="wc-round" style={toneVars(tone)} onClick={onClick}>
+      <span className="disc">{icon}</span>
+      <span>{label}</span>
+    </button>
   );
 }
 
 export function TitleScreen(p: TitleProps) {
+  const short = useShort();
   const [confirmNew, setConfirmNew] = useState(false);
-  const [splash, setSplash] = useState(0);
+  const [line, setLine] = useState(SPLASHES[0]);
+  const idx = useRef(0);
+  const quiet = useRef(0);
   useEffect(() => {
-    const id = window.setInterval(() => setSplash((s) => (s + 1) % SPLASHES.length), 3200);
+    const id = window.setInterval(() => {
+      // let a tap reaction stay on screen for a moment before chatting on
+      if (Date.now() < quiet.current) return;
+      idx.current = (idx.current + 1) % SPLASHES.length;
+      setLine(SPLASHES[idx.current]);
+    }, 3600);
     return () => window.clearInterval(id);
   }, []);
-  const tilt = [-4, 3, -2, 4, -3, 2, -4, 3, -2];
+  const allDone = p.wordsTotal > 0 && p.wordsDone >= p.wordsTotal;
+  const starSize = short ? 24 : 32;
+  const ic = short ? 24 : 30;
+
   return (
-    <div className="absolute inset-0 flex flex-col justify-between p-4 sm:p-7 safe-t safe-b overflow-hidden" style={{ zIndex: 40, background: "linear-gradient(180deg, rgba(8,10,20,0.22), rgba(8,10,20,0.74) 84%)" }}>
-      {/* drifting clouds */}
-      {CLOUDS.map((c, i) => (
-        <div key={i} className="title-cloud" style={{ top: c.top, left: 0, animationDuration: `${c.dur}s`, animationDelay: `${c.delay}s` }}>
-          <PixelCloud s={c.s} />
-        </div>
-      ))}
+    <div className="title-root" style={{ zIndex: 40 }}>
+      <TitleDecor />
 
-      <div className="flex items-start justify-between gap-4">
-        <div className="anim-fade-up">
-          <div className="relative inline-block">
-            <h1 className="font-display text-5xl sm:text-7xl logo-outline leading-none logo-letters" aria-label="Wordcraft">
-              {"WORDCRAFT".split("").map((ch, i) => (
-                <span key={i} style={{ transform: `rotate(${tilt[i % tilt.length]}deg)` }}>{ch}</span>
-              ))}
-            </h1>
-            <span
-              key={splash}
-              className="anim-pop absolute -right-6 sm:-right-12 -top-2 sm:-top-3 font-display text-[11px] sm:text-sm text-white bg-[#e8342c] border-2 border-black px-2 py-1 pixel-shadow whitespace-nowrap"
-              style={{ transform: "rotate(-8deg)" }}
-            >
-              {SPLASHES[splash]}
+      <div className="title-top">
+        <h1 className="title-logo" aria-label="Wordcraft">
+          {"WORDCRAFT".split("").map((ch, i) => (
+            <span key={i} className="l-wave" style={{ "--i": i } as CSSProperties} aria-hidden="true">
+              <span className="l-ink" style={{ "--c": LOGO_COLORS[i], "--r": `${LOGO_TILT[i]}deg` } as CSSProperties}>
+                {ch}
+              </span>
             </span>
-          </div>
-          <p className="mt-2 font-display text-[12px] sm:text-sm tracking-[0.3em] text-[#ffe9a8] pixel-shadow">
-            EXPLORE • BUILD • SPEAK • SHINE
-          </p>
-        </div>
+          ))}
+        </h1>
+        <p className="title-tag wc-chip anim-fade-up" style={{ animationDelay: "0.5s" }}>
+          EXPLORE • BUILD • SPEAK • SHINE
+        </p>
 
-        {/* mascot */}
-        <div className="hidden md:flex flex-col items-center anim-fade-up" style={{ animationDelay: "0.2s" }}>
-          <div className="relative">
-            <GrassCubeMascot />
-            <span className="absolute -left-16 top-0 wc-panel speech-tail px-2.5 py-1 font-display text-[12px] text-[#7dff8a] pixel-shadow anim-bubble">
-              Hi!
-            </span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-4">
-        {/* left: main menu */}
-        <div className="flex flex-col gap-2 max-w-xs anim-fade-up" style={{ animationDelay: "0.08s" }}>
-          <button className="wc-btn wc-btn-green menu-lift py-4 text-xl sm:text-2xl" onClick={p.onPlay}>
-            <IconPlay size={24} /> {p.hasSave ? "Continue World" : "Start Adventure"}
+        <div className="title-utils anim-fade-up" style={{ animationDelay: "0.3s" }}>
+          {p.canInstall && (
+            <button className="wc-btn wc-btn-blue h-11 px-4 text-sm" onClick={p.onInstall}>
+              <IconInstall size={17} /> Install
+            </button>
+          )}
+          <button className="wc-btn wc-btn-soft h-11 px-4 text-sm" onClick={p.onParents}>
+            <IconGear size={17} /> Parents
           </button>
           <button
-            className={`wc-btn menu-lift py-2.5 text-sm ${confirmNew ? "wc-btn-red" : ""}`}
-            onClick={() => {
-              sfx.click();
-              if (confirmNew) {
-                setConfirmNew(false);
-                p.onNewWorld();
-              } else setConfirmNew(true);
-            }}
-            onBlur={() => setConfirmNew(false)}
+            className="wc-btn wc-btn-soft w-11 h-11"
+            style={{ padding: 0 }}
+            onClick={p.onToggleMute}
+            aria-label="Toggle sound"
+            aria-pressed={!p.muted}
           >
-            {confirmNew ? "Tap again to start a NEW world" : "New World"}
+            <IconSound size={20} muted={p.muted} />
           </button>
-          <button className="wc-btn menu-lift py-3 text-base" style={{ borderColor: "#6ee7ff" }} onClick={p.onMultiplayer}>
-            <IconFriends size={19} /> Play with a Friend
-          </button>
-          <div className="flex gap-2">
-            <button className="wc-btn wc-btn-blue menu-lift flex-1 py-2.5 text-sm" onClick={p.onWords}>
-              <IconBook size={17} /> My Words
-            </button>
-            <button className="wc-btn menu-lift flex-1 py-2.5 text-sm" onClick={p.onAwards}>
-              <IconTrophy size={17} /> Awards
-            </button>
-          </div>
-          <button className="wc-btn menu-lift py-2.5 text-sm" style={{ borderColor: "#7dff8a" }} onClick={p.onGames}>
-            <IconGamepad size={17} /> Play &amp; Learn Games
-          </button>
-          <button className="wc-btn menu-lift py-2.5 text-sm" onClick={p.onHelp}>
-            How to Play
-          </button>
-        </div>
-
-        {/* right: today + grown-ups */}
-        <div className="flex flex-col gap-2 items-stretch sm:items-end anim-fade-up" style={{ animationDelay: "0.16s" }}>
-          <div className="wc-panel px-4 py-3 w-full sm:w-72" style={{ background: "rgba(12,14,22,0.88)" }}>
-            <p className="font-display text-sm text-[#ffd83d] pixel-shadow flex items-center gap-2">
-              <IconStar size={15} /> Today's Word Adventure
-            </p>
-            <div className="mt-1.5 flex items-center gap-1">
-              {Array.from({ length: Math.max(1, p.wordsTotal) }).map((_, i) => (
-                <IconStar key={i} size={20} className={i < p.wordsDone ? "text-[#ffd83d]" : "text-white/25"} />
-              ))}
-              <span className="ml-1 font-display text-sm text-white/85 pixel-shadow">{p.wordsDone}/{p.wordsTotal}</span>
-            </div>
-            <p className="text-[11px] font-bold text-white/55 mt-1">
-              {p.wordsDone >= p.wordsTotal && p.wordsTotal > 0 ? "All done! Amazing!" : "Find words in the world or tap My Words."}
-            </p>
-          </div>
-          <div className="wc-panel px-3 py-2 flex items-center gap-3 text-[11px] font-extrabold text-white/75" style={{ background: "rgba(12,14,22,0.88)" }}>
-            <span className="flex items-center gap-1"><IconLeaf size={14} className="text-[#7dff8a]" /> {p.stats.learned.length} words</span>
-            <span className="flex items-center gap-1"><IconTrophy size={14} className="text-[#ffd83d]" /> {p.stats.unlocked.length} awards</span>
-            <span className="flex items-center gap-1"><IconClock size={14} className="text-[#6ee7ff]" /> {p.stats.days.length} days</span>
-          </div>
-          <div className="flex gap-2">
-            <button className="wc-btn px-3 py-2 text-[11px]" onClick={p.onParents}>
-              <IconGear size={14} /> Parents
-            </button>
-            {p.canInstall && (
-              <button className="wc-btn wc-btn-blue px-3 py-2 text-[11px]" onClick={p.onInstall}>
-                <IconInstall size={14} /> Install
-              </button>
-            )}
-            <button className="wc-btn px-3 py-2" onClick={p.onToggleMute} aria-label="Toggle sound">
-              <IconSound size={15} muted={p.muted} />
-            </button>
-          </div>
-          <p className="text-[10px] font-bold text-white/40 hidden sm:block">Offline • No ads • No chat • Just blocks and words</p>
         </div>
       </div>
+
+      <div className="title-bottom">
+        {/* left: the one big button, then everything else as candy */}
+        <div className="title-left anim-fade-up" style={{ animationDelay: "0.12s" }}>
+          <button className="wc-btn wc-btn-green title-start" onClick={p.onPlay}>
+            <span className="play-dot">
+              <IconPlay size={short ? 20 : 28} />
+            </span>
+            {p.hasSave ? "Continue World" : "Start Adventure"}
+          </button>
+          <div className="wc-panel title-tray">
+            <RoundBtn tone="pink" icon={<IconBook size={ic} />} label="My Words" onClick={p.onWords} />
+            <RoundBtn tone="blue" icon={<IconFriends size={ic} />} label="Play with a Friend" onClick={p.onMultiplayer} />
+            <RoundBtn tone="mint" icon={<IconGamepad size={ic} />} label="Play & Learn Games" onClick={p.onGames} />
+            <RoundBtn tone="sun" icon={<IconTrophy size={ic} />} label="Awards" onClick={p.onAwards} />
+            <RoundBtn
+              tone="lav"
+              icon={<IconNewWorld size={ic} />}
+              label="New World"
+              onClick={() => {
+                sfx.click();
+                if (p.hasSave) setConfirmNew(true);
+                else p.onNewWorld();
+              }}
+            />
+            <RoundBtn tone="peach" icon={<IconQuestion size={ic} />} label="How to Play" onClick={p.onHelp} />
+          </div>
+        </div>
+
+        {/* right: Puff, today's quest, a few numbers to be proud of */}
+        <div className="title-right anim-fade-up" style={{ animationDelay: "0.22s" }}>
+          <div className="title-mascot">
+            <span
+              key={line}
+              className="wc-bubble tail-r anim-bubble px-3.5 py-2 short:px-3 short:py-1.5 text-base short:text-[13px] mb-6 short:mb-4 text-center"
+              style={{ maxWidth: short ? 150 : 190 }}
+            >
+              {line}
+            </span>
+            <PuffButton
+              size={short ? 68 : 136}
+              onLine={(l) => {
+                quiet.current = Date.now() + 2600;
+                setLine(l);
+              }}
+            />
+          </div>
+
+          <div className={`wc-panel title-quest ${allDone ? "done" : ""}`}>
+            {allDone && (
+              <>
+                <span className="decor sparkle" style={{ right: 14, top: -12, "--sz": "26px", "--c": "#ffc857" } as CSSProperties} />
+                <span className="decor sparkle" style={{ left: -10, bottom: 10, "--sz": "20px", "--c": "#ff8fc7", animationDelay: "0.9s" } as CSSProperties} />
+                <span className="decor sparkle" style={{ right: 70, bottom: -10, "--sz": "16px", "--c": "#8fd3ff", animationDelay: "1.6s" } as CSSProperties} />
+              </>
+            )}
+            <p className="font-display text-lg short:text-[15px] leading-tight text-cc-ink">Today's Word Adventure</p>
+            <div className="mt-1.5 short:mt-1 flex items-center gap-1">
+              {Array.from({ length: Math.max(1, p.wordsTotal) }).map((_, i) => (
+                <IconStar
+                  key={i}
+                  size={starSize}
+                  className={i < p.wordsDone ? "wc-star-on anim-star" : "wc-star-off"}
+                  style={{ animationDelay: `${0.5 + i * 0.09}s` }}
+                />
+              ))}
+              <span className="ml-auto font-display text-xl short:text-base text-cc-pink-ink">
+                {p.wordsDone}/{p.wordsTotal}
+              </span>
+            </div>
+            <p className={`text-sm short:text-[12.5px] mt-1.5 short:mt-0.5 leading-snug ${allDone ? "font-black text-cc-mint-ink flex items-center gap-1.5" : "font-bold text-cc-ink-mid"}`}>
+              {allDone && <IconCheck size={16} strokeWidth={3.5} />}
+              {allDone ? "All done! Amazing!" : "Find words in the world or tap My Words."}
+            </p>
+          </div>
+
+          <div className="flex gap-1.5 justify-end">
+            {p.onCollection && p.stats.learned.length > 0 ? (
+              <button className="wc-chip menu-lift px-2.5 short:px-2 py-1 text-[13px] short:text-xs whitespace-nowrap cursor-pointer" onClick={p.onCollection} aria-label="See my word collection">
+                <IconLeaf size={15} className="text-cc-mint-ink" /> {p.stats.learned.length} words
+              </button>
+            ) : (
+              <span className="wc-chip px-2.5 short:px-2 py-1 text-[13px] short:text-xs whitespace-nowrap">
+                <IconLeaf size={15} className="text-cc-mint-ink" /> {p.stats.learned.length} words
+              </span>
+            )}
+            <span className="wc-chip px-2.5 short:px-2 py-1 text-[13px] short:text-xs whitespace-nowrap">
+              <IconTrophy size={15} className="text-cc-sun-ink" /> {p.stats.unlocked.length} awards
+            </span>
+            <span className="wc-chip px-2.5 short:px-2 py-1 text-[13px] short:text-xs whitespace-nowrap title-chip-days">
+              <IconClock size={15} className="text-cc-blue-ink" /> {p.stats.days.length} days
+            </span>
+          </div>
+          <p className="short:hidden self-end rounded-full bg-white/70 px-3 py-1 text-xs font-extrabold text-cc-ink-mid">
+            Offline • No ads • No chat • Just blocks and words
+          </p>
+        </div>
+      </div>
+
+      {confirmNew && (
+        <Veil z={60}>
+          <div className="wc-panel wc-dialog max-w-sm anim-pop" role="alertdialog" aria-label="Make a brand-new world?">
+            <div className="wc-dialog-body text-center" style={{ paddingTop: "1.25rem" }}>
+              <div className="flex justify-center short:hidden">
+                <Puff size={84} mood="wow" />
+              </div>
+              <h2 className="font-display text-2xl text-cc-ink mt-2 leading-tight">Make a brand-new world?</h2>
+              <p className="text-[15px] font-bold text-cc-ink-mid mt-1.5 leading-snug">
+                Your old world will float away. Your words and awards stay safe!
+              </p>
+              <div className="mt-4 flex flex-col gap-2.5">
+                <button
+                  className="wc-btn wc-btn-pink min-h-[52px] text-lg"
+                  onClick={() => {
+                    sfx.click();
+                    setConfirmNew(false);
+                    p.onNewWorld();
+                  }}
+                >
+                  <IconNewWorld size={22} /> Yes, new world!
+                </button>
+                <button
+                  className="wc-btn wc-btn-soft min-h-[48px] text-base"
+                  onClick={() => {
+                    sfx.click();
+                    setConfirmNew(false);
+                  }}
+                >
+                  Keep my world
+                </button>
+              </div>
+            </div>
+          </div>
+        </Veil>
+      )}
     </div>
   );
 }
@@ -303,163 +730,180 @@ interface PauseProps {
 }
 
 export function PauseScreen(p: PauseProps) {
+  const tile = "wc-btn min-h-[54px] short:min-h-[46px] text-[17px] short:text-sm leading-tight px-3";
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 50, background: "rgba(6,8,16,0.72)" }}>
-      <div className="wc-panel p-6 w-full max-w-sm anim-pop">
-        <h2 className="font-display text-3xl text-[#ffd83d] pixel-shadow">Game Paused</h2>
-        <p className="text-[11px] font-bold text-white/50 mt-1">
-          {p.roomCode ? "Friends keep playing while you are here." : "Your world saves automatically."}
-        </p>
-        {p.roomCode && (
-          <div className="wc-panel mt-3 px-3 py-2.5 flex items-center gap-2" style={{ background: "rgba(12,14,22,0.9)", borderColor: "#6ee7ff" }}>
-            <IconFriends size={18} className="text-[#6ee7ff]" />
-            <div className="min-w-0 flex-1">
-              <p className="font-display text-[13px] text-white pixel-shadow">
-                World <span className="text-[#ffd83d]">{p.roomCode}</span>
-              </p>
-              <p className="text-[11px] font-bold text-white/50">
-                {p.friends === 0 ? "Read the code out loud to invite someone" : `${p.friends} friend${p.friends === 1 ? "" : "s"} with you`}
-              </p>
-            </div>
-            <button className="wc-btn px-2.5 py-2 text-[11px] shrink-0" onClick={p.onLeaveRoom}>
-              Leave
-            </button>
+    <Sheet
+      z={50}
+      width="max-w-lg short:max-w-2xl"
+      tone="lav"
+      icon={<IconPause size={22} />}
+      title="Game Paused"
+      sub={p.roomCode ? "Friends keep playing while you are here." : "Your world saves all by itself."}
+    >
+      {p.roomCode && (
+        <div className="wc-card wc-card-blue mb-3 px-3.5 py-2.5 flex items-center gap-3">
+          <Badge tone="blue" className="!w-10 !h-10">
+            <IconFriends size={20} />
+          </Badge>
+          <div className="min-w-0 flex-1">
+            <p className="font-display text-base text-cc-ink leading-tight">
+              World <span className="text-cc-pink-ink tracking-wider">{p.roomCode}</span>
+            </p>
+            <p className="text-sm font-bold text-cc-ink-mid leading-snug">
+              {p.friends === 0 ? "Read the code out loud to invite someone" : `${p.friends} friend${p.friends === 1 ? "" : "s"} with you`}
+            </p>
           </div>
-        )}
-        <div className="mt-4 flex flex-col gap-2">
-          <button className="wc-btn wc-btn-green py-3 text-lg" onClick={p.onResume}>
-            <IconPlay size={20} /> Keep Playing
+          <button className="wc-btn wc-btn-soft min-h-[44px] px-4 text-sm shrink-0" onClick={p.onLeaveRoom}>
+            Leave
           </button>
-          <button className="wc-btn wc-btn-blue py-2.5" onClick={p.onWords}>
-            <IconBook size={18} /> Word Quest
-          </button>
-          <div className="flex gap-2">
-            <button className="wc-btn flex-1 py-2.5 text-sm" onClick={p.onAwards}>
-              <IconTrophy size={16} /> Awards
-            </button>
-            <button className="wc-btn flex-1 py-2.5 text-sm" onClick={p.onCraft}>
-              <IconHammer size={16} /> Craft
-            </button>
-          </div>
-          <button className="wc-btn py-2.5 text-sm" style={{ borderColor: "#7dff8a" }} onClick={p.onGames}>
-            <IconGamepad size={16} /> Play &amp; Learn Games
-          </button>
-          <button className="wc-btn py-2.5 text-sm" onClick={p.onHelp}>
-            How to Play
-          </button>
-          <div className="flex gap-2">
-            <button className="wc-btn flex-1 py-2.5 text-sm" onClick={p.onToggleMute}>
-              <IconSound size={16} muted={p.muted} /> {p.muted ? "Sound Off" : "Sound On"}
-            </button>
-            <button className="wc-btn wc-btn-red flex-1 py-2.5 text-sm" onClick={p.onQuit}>
-              Save & Menu
-            </button>
-          </div>
         </div>
+      )}
+      <button className="wc-btn wc-btn-green w-full min-h-[64px] short:min-h-[52px] text-2xl short:text-xl" onClick={p.onResume}>
+        <IconPlay size={24} /> Keep Playing
+      </button>
+      <div className="mt-3 grid auto-rows-fr grid-cols-2 short:grid-cols-3 gap-2.5 short:gap-2">
+        <button className={`${tile} wc-btn-pink`} onClick={p.onWords}>
+          <IconBook size={19} /> Word Quest
+        </button>
+        <button className={`${tile} wc-btn-sun`} onClick={p.onAwards}>
+          <IconTrophy size={19} /> Awards
+        </button>
+        <button className={`${tile} wc-btn-blue`} onClick={p.onCraft}>
+          <IconHammer size={19} /> Craft
+        </button>
+        <button className={`${tile} wc-btn-green`} onClick={p.onGames}>
+          <IconGamepad size={19} /> Play &amp; Learn Games
+        </button>
+        <button className={`${tile}`} onClick={p.onHelp}>
+          <IconQuestion size={19} /> How to Play
+        </button>
+        <button className={`${tile} wc-btn-soft`} onClick={p.onToggleMute}>
+          <IconSound size={19} muted={p.muted} /> {p.muted ? "Sound Off" : "Sound On"}
+        </button>
       </div>
-    </div>
+      <button className="wc-btn wc-btn-soft w-full mt-3 min-h-[48px] text-base" onClick={p.onQuit}>
+        Save & Menu
+      </button>
+    </Sheet>
   );
 }
 
 // ---------------- DEATH ----------------
 export function DeathScreen({ stats, onRespawn, onQuit }: { stats: DeathStats; onRespawn: () => void; onQuit: () => void }) {
-  const rows = [
-    ["Blocks mined", `${stats.blocksMined}`],
-    ["Silly zombies poofed", `${stats.mobsDefeated}`],
-    ["Word chests opened", `${stats.chestsOpened}`],
-    ["Time exploring", fmtTime(stats.timePlayed)],
+  const rows: [string, string, string][] = [
+    ["Blocks mined", `${stats.blocksMined}`, "wc-card-blue"],
+    ["Silly zombies poofed", `${stats.mobsDefeated}`, "wc-card-mint"],
+    ["Word chests opened", `${stats.chestsOpened}`, "wc-card-sun"],
+    ["Time exploring", fmtTime(stats.timePlayed), "wc-card-pink"],
   ];
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 70, background: "rgba(60,8,8,0.55)" }}>
-      <div className="wc-panel p-6 w-full max-w-sm anim-pop text-center">
-        <h2 className="font-display text-3xl text-[#ff8a8a] pixel-shadow">Oh no, you poofed!</h2>
-        <p className="text-sm font-bold text-white/75 mt-1">No worries — every explorer respawns!</p>
-        <div className="mt-4 grid grid-cols-2 gap-2 text-left">
-          {rows.map(([k, v]) => (
-            <div key={k} className="wc-panel px-3 py-2" style={{ background: "rgba(26,28,38,0.9)" }}>
-              <p className="text-[10px] font-black text-white/50 uppercase tracking-wider">{k}</p>
-              <p className="font-display text-lg text-[#ffd83d] pixel-shadow">{v}</p>
+    <Veil z={70} veil="pink">
+      <div className="wc-panel wc-dialog max-w-md short:max-w-2xl anim-pop">
+        <div className="wc-dialog-body text-center" style={{ paddingTop: "1.1rem" }}>
+          <div className="flex items-center justify-center gap-3 short:gap-4 flex-col short:flex-row">
+            <div className="relative shrink-0">
+              <Puff size={96} mood="oops" />
+              <CandyHeart size={20} style={{ position: "absolute", left: -14, top: 8 }} />
+              <CandyHeart size={14} color="#c9b3ff" style={{ position: "absolute", right: -10, top: 30 }} />
             </div>
-          ))}
-        </div>
-        <div className="mt-5 flex flex-col gap-2">
-          <button className="wc-btn wc-btn-green py-3 text-lg" onClick={onRespawn}>
-            <IconHeart size={20} /> Respawn
-          </button>
-          <button className="wc-btn py-2.5 text-sm" onClick={onQuit}>
-            Back to Menu
-          </button>
+            <div>
+              <h2 className="font-display text-3xl short:text-2xl text-cc-pink-ink leading-tight">Oh no, you poofed!</h2>
+              <p className="text-base font-bold text-cc-ink mt-1">No worries — every explorer respawns!</p>
+            </div>
+          </div>
+          <p className="mt-3 font-display text-sm text-cc-lav-ink tracking-wide">LOOK WHAT YOU DID</p>
+          <div className="mt-1.5 grid grid-cols-2 short:grid-cols-4 gap-2 text-left">
+            {rows.map(([k, v, tone]) => (
+              <div key={k} className={`wc-card ${tone} px-3 py-2`}>
+                <p className="font-display text-2xl short:text-xl text-cc-ink leading-none">{v}</p>
+                <p className="text-[13px] font-extrabold text-cc-ink-mid leading-tight mt-1">{k}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 flex flex-col short:flex-row gap-2.5">
+            <button className="wc-btn wc-btn-green short:flex-[2] min-h-[60px] short:min-h-[52px] text-2xl short:text-xl" onClick={onRespawn}>
+              <IconHeart size={24} /> Respawn
+            </button>
+            <button className="wc-btn wc-btn-soft short:flex-1 min-h-[48px] text-base" onClick={onQuit}>
+              Back to Menu
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </Veil>
   );
 }
 
 // ---------------- HELP ----------------
 export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => void }) {
-  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-    <div>
-      <p className="font-display text-sm text-[#6ee7ff] pixel-shadow mt-3 first:mt-0">{title}</p>
-      <div className="text-[13px] font-bold text-white/80 leading-relaxed">{children}</div>
+  const Section = ({ title, tone, icon, children }: { title: string; tone: Tone; icon: ReactNode; children: ReactNode }) => (
+    <div className="wc-card px-3.5 py-3 flex gap-3 items-start">
+      <Badge tone={tone} className="!w-10 !h-10 mt-0.5">
+        {icon}
+      </Badge>
+      <div className="min-w-0">
+        <p className="font-display text-lg text-cc-ink leading-tight">{title}</p>
+        <div className="text-[15px] font-bold text-cc-ink-mid leading-relaxed mt-0.5">{children}</div>
+      </div>
     </div>
   );
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="wc-panel p-5 w-full max-w-lg anim-pop max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow">How to Play</h2>
-          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-            <IconX size={15} />
-          </button>
-        </div>
-        <Section title={touch ? "Move & Look" : "Move & Look"}>
+    <Sheet width="max-w-2xl" tone="peach" icon={<IconQuestion size={24} />} title="How to Play" onClose={onClose}>
+      <div className="flex flex-col gap-2.5">
+        <Section title="Move & Look" tone="blue" icon={<IconArrow size={20} />}>
           {touch ? (
-            <p>Left joystick walks. Drag anywhere on the right to look around.</p>
+            <p>The left joystick walks. Drag anywhere on the right to look around.</p>
           ) : (
             <p>W A S D to walk, mouse to look. Click the world once to grab the mouse.</p>
           )}
         </Section>
-        <Section title="Break, Build, Jump">
+        <Section title="Break, Build, Jump" tone="mint" icon={<IconHammer size={20} />}>
           {touch ? (
-            <p>Red pickaxe breaks blocks. Green hand places blocks (or opens chests and pets bunnies!). Blue button jumps.</p>
+            <p>The pickaxe button breaks blocks. The hand button places blocks (or opens chests and pets bunnies!). The arrow button jumps.</p>
           ) : (
             <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
           )}
         </Section>
-        <Section title="Word Adventure">
+        <Section title="Word Adventure" tone="pink" icon={<IconMic size={20} />}>
           <p>
-            Every day there are <b className="text-[#ffd83d]">5 new words</b>. Walk near a tree, water or flower and a word
-            card pops up — listen, then <b className="text-[#7dff8a]">say it out loud</b> to earn a star! Press{" "}
+            Every day there are <b className="text-cc-pink-ink">5 new words</b>. Walk near a tree, water or flower and a
+            word card pops up — listen, then <b className="text-cc-mint-ink">say it out loud</b> to earn a star! Press{" "}
             {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
-        <Section title="Word Chests">
-          <p>Golden glowing chests hide in the world and in villages. Open one, say the word, and win building treasure!</p>
+        <Section title="Word Chests" tone="sun" icon={<IconChest size={20} />}>
+          <p>Glowing chests hide in the world and in villages. Open one, say the word, and win building treasure!</p>
         </Section>
-        <Section title="Night Time">
+        <Section title="Night Time" tone="lav" icon={<IconStar size={20} />}>
           <p>
-            When the sun sets, silly zombies wake up. They are more funny than scary — and in Friendly Mode they cannot
-            hurt you at all. Sleep-safe tip: build a little house!
+            When the sun sets, silly sleepy zombies wake up. They are more funny than scary — and in Friendly Mode they
+            cannot hurt you at all. Cozy tip: build a little house!
           </p>
         </Section>
-        <Section title="Playing with a Friend">
+        <Section title="Playing with a Friend" tone="blue" icon={<IconFriends size={20} />}>
           <p>
-            Tap <b className="text-[#6ee7ff]">Play with a Friend</b> on the title screen. Whoever goes first taps{" "}
-            <b className="text-[#7dff8a]">Open My World</b> and reads out the four letters; everyone else taps that
+            Tap <b className="text-cc-blue-ink">Play with a Friend</b> on the title screen. Whoever goes first taps{" "}
+            <b className="text-cc-mint-ink">Open My World</b> and reads out the four letters; everyone else taps that
             world in the list. You will see each other's names floating above your heads — tap a name on the left edge
             to walk straight to them. Say a word and your friends get the fireworks too!
           </p>
         </Section>
-        <Section title="For Grown-ups">
-          <p className="text-white/60">
-            The microphone is only used when your child taps the big mic button to practice a word. Speech is processed
-            on the device; nothing is recorded, stored, or sent anywhere. Words, stars and awards stay on this iPad,
-            even when playing together — a shared world shares blocks and a made-up name, nothing else. There is no
-            chat and nothing to type but a four-letter world code.
-          </p>
-        </Section>
+        <div className="wc-card wc-card-ghost px-3.5 py-3 flex gap-3 items-start">
+          <Badge tone="lav" className="!w-10 !h-10 mt-0.5">
+            <IconShield size={20} />
+          </Badge>
+          <div className="min-w-0">
+            <p className="font-display text-lg text-cc-ink leading-tight">For Grown-ups</p>
+            <p className="text-sm font-bold text-cc-ink-mid leading-relaxed mt-0.5">
+              The microphone is only used when your child taps the big mic button to practice a word. Speech is
+              processed on the device; nothing is recorded, stored, or sent anywhere. Words, stars and awards stay on
+              this device, even when playing together — a shared world shares blocks and a made-up name, nothing else.
+              There is no chat and nothing to type but a four-letter world code.
+            </p>
+          </div>
+        </div>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
@@ -475,34 +919,61 @@ const STICKER_CATEGORIES: { name: string; words: string[] }[] = [
   { name: "Shapes", words: ["circle", "square", "triangle", "heart"] },
 ];
 
+function ProgressBar({ value, total }: { value: number; total: number }) {
+  const pct = total > 0 ? Math.round((value / total) * 100) : 0;
+  return (
+    <div className="h-4 rounded-full bg-[#efe4ff] overflow-hidden" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={total}>
+      <div className="h-full rounded-full wc-rainbow-bar transition-[width] duration-700" style={{ width: `${Math.max(pct, value > 0 ? 6 : 0)}%` }} />
+    </div>
+  );
+}
+
 function StickerBook({ stats }: { stats: Stats }) {
   const total = STICKER_CATEGORIES.reduce((n, c) => n + c.words.length, 0);
   const found = STICKER_CATEGORIES.reduce((n, c) => n + c.words.filter((w) => stats.learned.includes(w)).length, 0);
   return (
     <div className="mt-3">
-      <div className="wc-panel px-3 py-2 flex items-center gap-2" style={{ background: "rgba(26,28,40,0.9)" }}>
-        <IconStar size={16} className="text-[#ffd83d]" />
-        <span className="font-display text-sm pixel-shadow">{found}/{total} stickers found</span>
+      <div className="wc-card wc-card-pink px-4 py-3">
+        <div className="flex items-center gap-2">
+          <IconStar size={20} className="text-cc-sun" />
+          <span className="font-display text-lg text-cc-ink">{found}/{total} stickers found</span>
+        </div>
+        <div className="mt-2">
+          <ProgressBar value={found} total={total} />
+        </div>
+        {found === 0 && (
+          <p className="mt-2 text-sm font-bold text-cc-ink-mid">Say a word out loud and its sticker pops in here!</p>
+        )}
       </div>
       {STICKER_CATEGORIES.map((cat) => {
         const catFound = cat.words.filter((w) => stats.learned.includes(w)).length;
+        const full = catFound === cat.words.length;
         return (
           <div key={cat.name} className="mt-4">
-            <p className="font-display text-sm text-[#6ee7ff] pixel-shadow flex items-baseline gap-2">
-              {cat.name} <span className="text-[11px] text-white/50 font-bold">{catFound}/{cat.words.length}</span>
+            <p className="font-display text-lg text-cc-ink flex items-center gap-2">
+              {cat.name}
+              <span className={`wc-chip px-2.5 py-0.5 text-[13px] ${full ? "text-cc-mint-ink" : "text-cc-ink-mid"}`} style={{ boxShadow: "0 0 0 2px var(--cc-line)" }}>
+                {full && <IconCheck size={13} />} {catFound}/{cat.words.length}
+              </span>
             </p>
-            <div className="mt-2 grid grid-cols-4 sm:grid-cols-6 gap-2">
+            <div className="mt-2 grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 gap-2">
               {cat.words.map((w) => {
                 const word = WORDS.find((x) => x.w === w);
                 const got = stats.learned.includes(w);
                 return (
                   <div
                     key={w}
-                    className="wc-panel aspect-square flex flex-col items-center justify-center gap-0.5 p-1"
-                    style={{ background: got ? "rgba(74,60,10,0.85)" : "rgba(20,22,30,0.85)", opacity: got ? 1 : 0.6 }}
+                    className={`wc-card aspect-square flex flex-col items-center justify-center gap-0.5 p-1 ${got ? "wc-card-sun" : "wc-card-ghost"}`}
+                    style={got ? { transform: `rotate(${((w.length * 7 + w.charCodeAt(0)) % 7) - 3}deg)` } : undefined}
                   >
-                    <div className="text-2xl">{got ? word?.emoji : "❔"}</div>
-                    {got && <div className="text-[9px] font-black uppercase pixel-shadow truncate w-full text-center">{w}</div>}
+                    {got ? (
+                      <>
+                        <div className="text-3xl leading-none">{word?.emoji}</div>
+                        <div className="font-display text-[13px] text-cc-ink truncate w-full text-center">{w}</div>
+                      </>
+                    ) : (
+                      <div className="font-display text-2xl text-[#cdb9f3]" aria-label="Not found yet">?</div>
+                    )}
                   </div>
                 );
               })}
@@ -517,68 +988,87 @@ function StickerBook({ stats }: { stats: Stats }) {
 // ---------------- AWARDS ----------------
 export function AwardsScreen({ stats, onClose }: { stats: Stats; onClose: () => void }) {
   const [tab, setTab] = useState<"awards" | "stickers">("awards");
+  const got = ACHIEVEMENTS.filter((a) => stats.unlocked.includes(a.id)).length;
+  const all = got === ACHIEVEMENTS.length;
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="wc-panel p-5 w-full max-w-2xl anim-pop max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
-            <IconTrophy size={24} /> Awards
-          </h2>
-          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-            <IconX size={15} />
-          </button>
-        </div>
-        <div className="mt-2 flex gap-3 text-[11px] font-extrabold text-white/70 flex-wrap">
-          <span className="flex items-center gap-1"><IconLeaf size={14} className="text-[#7dff8a]" /> {stats.learned.length} words learned</span>
-          <span className="flex items-center gap-1"><IconMic size={14} className="text-[#6ee7ff]" /> {stats.spoken} spoken</span>
-          <span className="flex items-center gap-1"><IconSpeaker size={14} className="text-[#ff8ab0]" /> {stats.sentences} sentences</span>
-          <span className="flex items-center gap-1"><IconClock size={14} className="text-[#ffd83d]" /> {stats.days.length} days</span>
-        </div>
-        <div className="mt-3 flex gap-2">
-          <button onClick={() => { sfx.click(); setTab("awards"); }} className={`wc-btn px-3 py-1.5 text-xs ${tab === "awards" ? "wc-btn-blue" : ""}`}>
-            <IconTrophy size={14} /> Badges
-          </button>
-          <button onClick={() => { sfx.click(); setTab("stickers"); }} className={`wc-btn px-3 py-1.5 text-xs ${tab === "stickers" ? "wc-btn-blue" : ""}`}>
-            <IconStar size={14} /> Sticker Book
-          </button>
-        </div>
-        {tab === "stickers" ? <StickerBook stats={stats} /> : (
-        <div className="mt-4 grid sm:grid-cols-2 gap-2.5">
-          {ACHIEVEMENTS.map((a) => {
-            const got = stats.unlocked.includes(a.id);
-            const Ic = ACH_ICON[a.icon] ?? ACH_ICON.star;
-            return (
-              <div
-                key={a.id}
-                className="wc-panel p-3 flex items-center gap-3"
-                style={{
-                  background: got ? "rgba(74,60,10,0.85)" : "rgba(24,26,36,0.85)",
-                  borderColor: got ? "#ffd83d" : "#000",
-                  opacity: got ? 1 : 0.75,
-                }}
-              >
-                <div
-                  className="w-11 h-11 shrink-0 flex items-center justify-center border-2 border-black"
-                  style={{ background: got ? "#ffd83d" : "#3a3d4a", color: got ? "#5a4300" : "#8b8fa0" }}
-                >
-                  <Ic size={24} />
-                </div>
-                <div className="min-w-0">
-                  <p className="font-display text-[15px] leading-tight pixel-shadow flex items-center gap-1.5">
-                    {a.name}
-                    {got && <IconCheck size={14} className="text-[#7dff8a]" />}
-                  </p>
-                  <p className="text-[11px] font-bold text-white/60">{a.desc}</p>
-                  <p className="text-[10px] font-black tracking-wide mt-0.5" style={{ color: got ? "#ffd83d" : "#8b8fa0" }}>
-                    PRIZE: {a.rewardName.toUpperCase()}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        )}
+    <Sheet
+      width="max-w-3xl"
+      tone="sun"
+      icon={<IconTrophy size={24} />}
+      title="Awards"
+      sub={got === 0 ? "Say words and explore to win your first badge!" : all ? "You won every badge! Superstar!" : `${got} of ${ACHIEVEMENTS.length} badges won. Keep going!`}
+      onClose={onClose}
+    >
+      {all && <Confetti n={40} />}
+      <div className="flex gap-2 flex-wrap">
+        <Stat icon={<IconLeaf size={16} />} tone="text-cc-mint-ink">{stats.learned.length} words learned</Stat>
+        <Stat icon={<IconMic size={16} />} tone="text-cc-blue-ink">{stats.spoken} spoken</Stat>
+        <Stat icon={<IconSpeaker size={16} />} tone="text-cc-pink-ink">{stats.sentences} sentences</Stat>
+        <Stat icon={<IconClock size={16} />} tone="text-cc-sun-ink">{stats.days.length} days</Stat>
       </div>
+      <div className="mt-3 wc-seg">
+        <button aria-pressed={tab === "awards"} onClick={() => { sfx.click(); setTab("awards"); }}>
+          <IconTrophy size={16} /> Badges
+        </button>
+        <button aria-pressed={tab === "stickers"} onClick={() => { sfx.click(); setTab("stickers"); }}>
+          <IconStar size={16} /> Sticker Book
+        </button>
+      </div>
+      {tab === "stickers" ? <StickerBook stats={stats} /> : (
+        <>
+          <div className="mt-3">
+            <ProgressBar value={got} total={ACHIEVEMENTS.length} />
+          </div>
+          <div className="mt-3 grid sm:grid-cols-2 gap-2.5">
+            {ACHIEVEMENTS.map((a) => {
+              const has = stats.unlocked.includes(a.id);
+              const Ic = ACH_ICON[a.icon] ?? ACH_ICON.star;
+              return (
+                <div key={a.id} className={`wc-card p-3 flex items-center gap-3 ${has ? "wc-card-sun" : "wc-card-ghost"}`}>
+                  <div className="relative shrink-0">
+                    <div
+                      className="w-14 h-14 rounded-full grid place-items-center border-[3px] border-white"
+                      style={
+                        has
+                          ? { background: "linear-gradient(180deg,#ffe9a3,#ffc857)", color: "#8a4b00", boxShadow: "0 3px 0 #e79f2c, 0 0 0 3px rgba(255,200,87,0.35)" }
+                          : { background: "#ece2fb", color: "#a892cf", boxShadow: "0 3px 0 #d5c2f2" }
+                      }
+                    >
+                      <Ic size={28} />
+                    </div>
+                    {has ? (
+                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full grid place-items-center text-white border-2 border-white" style={{ background: "#36b884" }}>
+                        <IconCheck size={13} strokeWidth={4} />
+                      </span>
+                    ) : (
+                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full grid place-items-center text-white border-2 border-white" style={{ background: "#b79cf7" }}>
+                        <IconLock size={13} />
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display text-[17px] leading-tight text-cc-ink">{a.name}</p>
+                    <p className="text-sm font-bold text-cc-ink-mid leading-snug">{a.desc}</p>
+                    <p className={`text-[13px] font-black mt-0.5 ${has ? "text-cc-sun-ink" : "text-cc-lav-ink"}`}>
+                      Prize: {a.rewardName}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+/** A friendly "nothing here yet" with Puff cheering you on. */
+function EmptyState({ children, mood = "happy" }: { children: ReactNode; mood?: PuffMood }) {
+  return (
+    <div className="wc-card wc-card-ghost mt-3 px-4 py-6 flex flex-col items-center text-center gap-2">
+      <Puff size={84} mood={mood} />
+      <p className="text-base font-extrabold text-cc-ink max-w-xs leading-snug">{children}</p>
     </div>
   );
 }
@@ -609,9 +1099,9 @@ export function MyWordsScreen({
     ? engaged.slice().sort((a, b) => masteryOf(stats.profile[a.w]) - masteryOf(stats.profile[b.w]))[0]
     : null;
 
-  return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      {active ? (
+  if (active) {
+    return (
+      <Veil z={65}>
         <SayWordCard
           word={active.w}
           emoji={active.emoji}
@@ -623,81 +1113,94 @@ export function MyWordsScreen({
           }}
           onClose={() => setActive(null)}
         />
-      ) : (
-        <div className="wc-panel p-5 w-full max-w-xl anim-pop max-h-[92vh] overflow-y-auto">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
-              <IconLeaf size={22} className="text-[#7dff8a]" /> My Words
-            </h2>
-            <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-              <IconX size={15} />
+      </Veil>
+    );
+  }
+
+  const TABS: ["all" | "learning" | "mastered", string][] = [["all", "All"], ["learning", "Learning"], ["mastered", "Mastered"]];
+  return (
+    <Sheet
+      width="max-w-2xl"
+      tone="mint"
+      icon={<IconLeaf size={24} />}
+      title="My Words"
+      sub={`${engaged.length} words collected • ${mastered} mastered`}
+      onClose={onClose}
+    >
+      <div className="flex gap-2 items-center flex-wrap">
+        <div className="wc-seg">
+          {TABS.map(([t, label]) => (
+            <button key={t} aria-pressed={tab === t} onClick={() => { sfx.click(); setTab(t); }}>
+              {label}
             </button>
-          </div>
-          <p className="text-[11px] font-bold text-white/55 mt-1">
-            {engaged.length} words collected • {mastered} mastered
-          </p>
-          <div className="mt-3 flex gap-2 items-center flex-wrap">
-            {(["all", "learning", "mastered"] as const).map((t) => (
-              <button key={t} onClick={() => { sfx.click(); setTab(t); }} className={`wc-btn px-3 py-1.5 text-xs capitalize ${tab === t ? "wc-btn-blue" : ""}`}>
-                {t}
-              </button>
-            ))}
-            {trickiest && (
-              <button className="wc-btn wc-btn-green px-3 py-1.5 text-xs ml-auto" onClick={() => { sfx.click(); setActive(trickiest); }}>
-                <IconMic size={13} /> Practice a tricky one
-              </button>
-            )}
-          </div>
-          {list.length === 0 ? (
-            <p className="mt-6 text-center text-sm font-bold text-white/60">
-              No words here yet — go say some words in your Word Quest!
-            </p>
-          ) : (
-            <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {list.map((w) => {
-                const m = masteryOf(stats.profile[w.w]);
-                return (
-                  <button
-                    key={w.w}
-                    className="wc-panel p-2.5 text-center hover:scale-[1.03] transition-transform"
-                    style={{ background: m === 3 ? "rgba(74,60,10,0.8)" : "rgba(26,28,40,0.9)" }}
-                    onClick={() => {
-                      sfx.click();
-                      setActive(w);
+          ))}
+        </div>
+        {trickiest && (
+          <button className="wc-btn wc-btn-green min-h-[44px] px-4 text-sm ml-auto" onClick={() => { sfx.click(); setActive(trickiest); }}>
+            <IconMic size={16} /> Practice a tricky one
+          </button>
+        )}
+      </div>
+      {list.length === 0 ? (
+        <EmptyState>
+          {engaged.length === 0
+            ? "No words here yet — go say some words in your Word Quest!"
+            : tab === "mastered"
+              ? "No mastered words yet. Keep practicing to fill all 3 stars!"
+              : "Nothing in this pile right now. Great work!"}
+        </EmptyState>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+          {list.map((w) => {
+            const m = masteryOf(stats.profile[w.w]);
+            return (
+              <button
+                key={w.w}
+                className={`wc-card menu-lift px-2 pt-2.5 pb-2 text-center cursor-pointer ${m === 3 ? "wc-card-sun" : ""}`}
+                onClick={() => {
+                  sfx.click();
+                  setActive(w);
+                }}
+              >
+                <div className="text-4xl leading-none">{w.emoji}</div>
+                <div className="font-display text-lg text-cc-ink mt-1 leading-tight">{w.w}</div>
+                <div className="flex justify-center gap-0.5 mt-1" aria-label={`${m} of 3 stars`}>
+                  {[0, 1, 2].map((i) => (
+                    <IconStar key={i} size={17} className={i < m ? "wc-star-on" : "wc-star-off"} />
+                  ))}
+                </div>
+                <div className="mt-1.5 flex justify-center">
+                  <span
+                    className="w-11 h-9 rounded-full grid place-items-center text-white"
+                    style={{ background: "linear-gradient(180deg,#a9deff,#6cbdf7)", boxShadow: "0 2.5px 0 #4497dc" }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sfx.pop();
+                      speak(w.w);
                     }}
                   >
-                    <div className="text-2xl">{w.emoji}</div>
-                    <div className="font-display text-[13px] uppercase pixel-shadow mt-0.5">{w.w}</div>
-                    <div className="flex justify-center gap-0.5 mt-1">
-                      {[0, 1, 2].map((i) => (
-                        <IconStar key={i} size={13} className={i < m ? "text-[#ffd83d]" : "text-white/20"} />
-                      ))}
-                    </div>
-                    <div className="mt-1 flex justify-center">
-                      <span
-                        className="text-[#6ee7ff]"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          sfx.pop();
-                          speak(w.w);
-                        }}
-                      >
-                        <IconSpeaker size={16} />
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
+                    <IconSpeaker size={18} />
+                  </span>
+                </div>
+              </button>
+            );
+          })}
         </div>
       )}
-    </div>
+    </Sheet>
   );
 }
 
 // ---------------- CRAFTING ----------------
 const WORD_CRAFTS = WORDS.filter((w) => w.craftBlock !== undefined);
+
+function BlockTile({ id, size = 48 }: { id: number; size?: number }) {
+  return (
+    <span className="wc-slot shrink-0" style={{ width: size, height: size }}>
+      <img src={getBlockIcon(id)} alt="" style={{ width: size * 0.68, height: size * 0.68 }} />
+    </span>
+  );
+}
 
 export function CraftPanel({
   inv, tolerance, profile, onClose, onCraft, onWordCraft,
@@ -711,105 +1214,108 @@ export function CraftPanel({
 }) {
   const [saying, setSaying] = useState<VocabWord | null>(null);
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="wc-panel p-5 w-full max-w-md anim-pop max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
-            <IconHammer size={22} /> Make Things
-          </h2>
-          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-            <IconX size={15} />
-          </button>
-        </div>
-        <div className="mt-4 flex flex-col gap-2.5">
-          {RECIPES.map((r) => {
-            const can = r.needs.every(([id, n]) => (inv[id] ?? 0) >= n);
-            return (
-              <div key={r.name} className="wc-panel p-3 flex items-center gap-3" style={{ background: "rgba(26,28,40,0.9)" }}>
-                <img src={getBlockIcon(r.icon)} alt="" className="w-10 h-10" />
-                <div className="flex-1 min-w-0">
-                  <p className="font-display text-[15px] pixel-shadow">{r.name}</p>
-                  <div className="mt-1 flex items-center gap-3 flex-wrap">
-                    {r.needs.map(([id, n]) => (
+    <Sheet
+      width="max-w-3xl"
+      tone="blue"
+      icon={<IconHammer size={24} />}
+      title="Make Things"
+      sub="Mine blocks in the world to collect what you need!"
+      onClose={onClose}
+      over={
+        saying && (
+          <Veil z={66} className="!absolute">
+            <div className="w-full max-w-md">
+              <SayWordCard
+                word={saying.w}
+                emoji={saying.emoji}
+                tolerance={tolerance}
+                title="Say it to craft it!"
+                onResult={(ok) => {
+                  if (ok) onWordCraft(saying);
+                  setSaying(null);
+                }}
+                onClose={() => {
+                  sfx.click();
+                  setSaying(null);
+                }}
+              />
+            </div>
+          </Veil>
+        )
+      }
+    >
+      <div className="grid md:grid-cols-2 gap-2.5">
+        {RECIPES.map((r) => {
+          const can = r.needs.every(([id, n]) => (inv[id] ?? 0) >= n);
+          return (
+            <div key={r.name} className={`wc-card p-2.5 flex items-center gap-3 ${can ? "wc-card-mint" : ""}`}>
+              <BlockTile id={r.icon} />
+              <div className="flex-1 min-w-0">
+                <p className="font-display text-[17px] text-cc-ink leading-tight">
+                  {r.name} <span className="text-cc-pink-ink text-sm">×{r.gives[1]}</span>
+                </p>
+                <div className="mt-1 flex flex-col gap-0.5">
+                  {r.needs.map(([id, n]) => {
+                    const have = inv[id] ?? 0;
+                    return (
                       <div key={id} className="flex items-center gap-1.5">
-                        <div className="flex gap-0.5" aria-hidden="true">
-                          {Array.from({ length: n }).map((_, i) => (
-                            <img key={i} src={getBlockIcon(id)} alt="" className="w-4 h-4" />
-                          ))}
-                        </div>
-                        <span className="text-[11px] font-bold text-white/60">
-                          {BLOCK_NAME[id]} ({inv[id] ?? 0} have)
+                        <img src={getBlockIcon(id)} alt="" className="w-5 h-5" />
+                        <span className={`text-sm font-extrabold ${have >= n ? "text-cc-mint-ink" : "text-cc-ink-mid"}`}>
+                          {n} {BLOCK_NAME[id]} ({have} have)
                         </span>
                       </div>
-                    ))}
-                    <span className="text-[11px] font-bold text-[#ffd83d]">→ {r.gives[1]}x</span>
-                  </div>
+                    );
+                  })}
                 </div>
-                <button
-                  className={`wc-btn ${can ? "wc-btn-green" : ""} px-3 py-2 text-sm`}
-                  disabled={!can}
-                  onClick={() => onCraft(r)}
-                >
-                  Make
-                </button>
               </div>
-            );
-          })}
-        </div>
-        <p className="mt-3 text-[11px] font-bold text-white/50">Mine blocks in the world to collect ingredients!</p>
-
-        <h3 className="mt-5 font-display text-lg text-[#6ee7ff] pixel-shadow flex items-center gap-2">
-          <IconMic size={17} /> Say It, Craft It!
-        </h3>
-        <p className="text-[11px] font-bold text-white/50">
-          Say a word out loud to make its block appear! Once you have mastered a word, just tap it.
-        </p>
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          {WORD_CRAFTS.map((w) => {
-            const mastered = masteryOf(profile[w.w]) === 3;
-            return (
               <button
-                key={w.w}
-                className="wc-btn px-2.5 py-2 text-sm flex items-center gap-1.5"
-                onClick={() => {
-                  if (mastered) {
-                    sfx.ding();
-                    onWordCraft(w);
-                  } else {
-                    sfx.click();
-                    setSaying(w);
-                  }
-                }}
+                className={`wc-btn ${can ? "wc-btn-green" : "wc-btn-soft"} min-h-[48px] px-4 text-base shrink-0`}
+                disabled={!can}
+                onClick={() => onCraft(r)}
               >
-                <span className="text-lg leading-none">{w.emoji}</span> {w.w}
-                {mastered && <IconStar size={13} className="text-[#ffd83d]" />}
+                Make
               </button>
-            );
-          })}
-        </div>
+            </div>
+          );
+        })}
       </div>
 
-      {saying && (
-        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 66, background: "rgba(6,8,16,0.7)" }}>
-          <div className="w-full max-w-md">
-            <SayWordCard
-              word={saying.w}
-              emoji={saying.emoji}
-              tolerance={tolerance}
-              title="Say it to craft it!"
-              onResult={(ok) => {
-                if (ok) onWordCraft(saying);
-                setSaying(null);
-              }}
-              onClose={() => {
-                sfx.click();
-                setSaying(null);
-              }}
-            />
-          </div>
+      <div className="mt-5 flex items-center gap-2.5">
+        <Badge tone="pink" className="!w-10 !h-10">
+          <IconMic size={20} />
+        </Badge>
+        <div>
+          <h3 className="font-display text-xl text-cc-ink leading-tight">Say It, Craft It!</h3>
+          <p className="text-sm font-bold text-cc-ink-mid leading-snug">
+            Say a word out loud to make its block appear! Mastered words work with just a tap.
+          </p>
         </div>
-      )}
-    </div>
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {WORD_CRAFTS.map((w) => {
+          const mastered = masteryOf(profile[w.w]) === 3;
+          return (
+            <button
+              key={w.w}
+              className={`wc-btn ${mastered ? "wc-btn-sun" : "wc-btn-soft"} min-h-[46px] px-3.5 text-base`}
+              style={{ gap: "0.4rem" }}
+              onClick={() => {
+                if (mastered) {
+                  sfx.ding();
+                  onWordCraft(w);
+                } else {
+                  sfx.click();
+                  setSaying(w);
+                }
+              }}
+            >
+              <span className="text-xl leading-none" style={{ textShadow: "none" }}>{w.emoji}</span> {w.w}
+              {mastered && <IconStar size={15} className="text-white" />}
+            </button>
+          );
+        })}
+      </div>
+    </Sheet>
   );
 }
 
@@ -822,74 +1328,76 @@ export function TradePanel({
   onTrade: (t: Trade) => boolean;
 }) {
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 65, background: "rgba(6,8,16,0.75)" }}>
-      <div className="wc-panel p-5 w-full max-w-md anim-pop max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
-            <IconFriends size={22} /> Trader's Shop
-          </h2>
-          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-            <IconX size={15} />
-          </button>
-        </div>
-        <p className="mt-1 text-[11px] font-bold text-white/50">Farm and craft treats to trade for rare treasures!</p>
-        <div className="mt-4 flex flex-col gap-2.5">
-          {TRADES.map((t) => {
-            const [giveId, giveN] = t.give;
-            const [getId, getN] = t.get;
-            const can = (inv[giveId] ?? 0) >= giveN;
-            return (
-              <div key={t.name} className="wc-panel p-3 flex items-center gap-3" style={{ background: "rgba(26,28,40,0.9)" }}>
-                <img src={getBlockIcon(giveId)} alt="" className="w-10 h-10" />
-                <div className="flex-1 min-w-0">
-                  <p className="font-display text-[15px] pixel-shadow">{t.name}</p>
-                  <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] font-bold text-white/60">
-                    <span>{giveN}x {BLOCK_NAME[giveId]} ({inv[giveId] ?? 0} have)</span>
-                    <span className="text-[#ffd83d]">→ {getN}x {BLOCK_NAME[getId]}</span>
-                  </div>
-                </div>
-                <img src={getBlockIcon(getId)} alt="" className="w-10 h-10" />
-                <button
-                  className={`wc-btn ${can ? "wc-btn-green" : ""} px-3 py-2 text-sm`}
-                  disabled={!can}
-                  onClick={() => onTrade(t)}
-                >
-                  Trade
-                </button>
+    <Sheet
+      width="max-w-xl"
+      tone="peach"
+      icon={<IconFriends size={24} />}
+      title="Trader's Shop"
+      sub="Farm and craft treats to swap for rare treasures!"
+      onClose={onClose}
+    >
+      <div className="flex flex-col gap-2.5">
+        {TRADES.map((t) => {
+          const [giveId, giveN] = t.give;
+          const [getId, getN] = t.get;
+          const have = inv[giveId] ?? 0;
+          const can = have >= giveN;
+          return (
+            <div key={t.name} className={`wc-card p-2.5 flex items-center gap-2.5 ${can ? "wc-card-mint" : ""}`}>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <BlockTile id={giveId} size={46} />
+                <span className="text-cc-pink-ink"><IconArrow size={20} /></span>
+                <BlockTile id={getId} size={46} />
               </div>
-            );
-          })}
-        </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-display text-[17px] text-cc-ink leading-tight">{t.name}</p>
+                <p className={`text-sm font-extrabold leading-snug ${can ? "text-cc-mint-ink" : "text-cc-ink-mid"}`}>
+                  Give {giveN} {BLOCK_NAME[giveId]} ({have} have)
+                </p>
+                <p className="text-sm font-extrabold text-cc-sun-ink leading-snug">
+                  Get {getN} {BLOCK_NAME[getId]}
+                </p>
+              </div>
+              <button
+                className={`wc-btn ${can ? "wc-btn-green" : "wc-btn-soft"} min-h-[48px] px-4 text-base shrink-0`}
+                disabled={!can}
+                onClick={() => onTrade(t)}
+              >
+                Trade
+              </button>
+            </div>
+          );
+        })}
       </div>
-    </div>
+    </Sheet>
   );
 }
 
 // ---------------- PARENT DASHBOARD ----------------
-function Toggle({ on, onClick }: { on: boolean; onClick: () => void }) {
-  return (
-    <button
-      onClick={onClick}
-      className="w-14 h-7 border-2 border-black relative shrink-0"
-      style={{ background: on ? "#4e8f2a" : "#5a5d6a" }}
-      aria-pressed={on}
-    >
-      <span
-        className="absolute top-0.5 w-5 h-5 bg-white border-2 border-black transition-all"
-        style={{ left: on ? 30 : 2 }}
-      />
-    </button>
-  );
+function Toggle({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return <button onClick={onClick} className="wc-switch" aria-pressed={on} aria-label={label} />;
 }
 
 function Sel<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
-    <div className="flex gap-1 flex-wrap">
+    <div className="wc-seg">
       {options.map(([v, label]) => (
-        <button key={String(v)} onClick={() => onChange(v)} className={`wc-btn px-2.5 py-1 text-[11px] ${v === value ? "wc-btn-blue" : ""}`}>
+        <button key={String(v)} onClick={() => onChange(v)} aria-pressed={v === value}>
           {label}
         </button>
       ))}
+    </div>
+  );
+}
+
+function Setting({ icon, title, hint, children, row = false }: { icon?: ReactNode; title: string; hint?: string; children: ReactNode; row?: boolean }) {
+  return (
+    <div className={`wc-card p-3 ${row ? "flex items-center justify-between gap-3" : ""}`}>
+      <div className="min-w-0">
+        <p className="text-[15px] font-black text-cc-ink flex items-center gap-1.5">{icon}{title}</p>
+        {hint && <p className="text-[13px] font-bold text-cc-ink-mid leading-snug">{hint}</p>}
+      </div>
+      {row ? children : <div className="mt-2">{children}</div>}
     </div>
   );
 }
@@ -929,134 +1437,127 @@ export function ParentDashboard({
 
   if (!unlocked) {
     return (
-      <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 75, background: "rgba(6,8,16,0.82)" }}>
-        <div className="wc-panel p-6 w-full max-w-sm anim-pop">
-          <ParentPinGate
-            title="Grown-ups Only"
-            reason="Enter your Parent PIN to open Parent Dashboard."
-            onUnlock={() => setUnlocked(true)}
-            onCancel={onClose}
-          />
+      <Veil z={75} veil="calm">
+        <div className="wc-panel wc-dialog max-w-sm anim-pop">
+          <div className="wc-dialog-body wc-pin-host" style={{ paddingTop: "1.25rem" }}>
+            <ParentPinGate
+              title="Grown-ups Only"
+              reason="Enter your Parent PIN to open Parent Dashboard."
+              onUnlock={() => setUnlocked(true)}
+              onCancel={onClose}
+            />
+          </div>
         </div>
-      </div>
+      </Veil>
     );
   }
 
+  const today: [string, string, string][] = [
+    ["Words practiced", `${practicedToday}`, "wc-card-pink"],
+    ["Quest words done", `${flagsDone}/5`, "wc-card-sun"],
+    ["Sentences said", `${stats.sentences}`, "wc-card-mint"],
+    ["Play time today", fmtTime(playSecToday(stats)), "wc-card-blue"],
+  ];
+
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 75, background: "rgba(6,8,16,0.82)" }}>
-      <div className="wc-panel p-5 w-full max-w-2xl anim-pop max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow flex items-center gap-2">
-            <IconGear size={22} /> Parent Dashboard
-          </h2>
-          <button className="wc-btn px-2.5 py-2" onClick={onClose} aria-label="Close">
-            <IconX size={15} />
-          </button>
-        </div>
+    <Sheet
+      z={75}
+      veil="calm"
+      width="max-w-3xl"
+      tone="lav"
+      icon={<IconGear size={24} />}
+      title="Parent Dashboard"
+      sub="Today at a glance, and the settings that shape play."
+      onClose={onClose}
+      over={
+        changingPin && (
+          <Veil z={76} veil="calm">
+            <div className="wc-panel wc-dialog max-w-sm anim-pop">
+              <div className="wc-dialog-body wc-pin-host" style={{ paddingTop: "1.25rem" }}>
+                <ParentPinGate
+                  title="Change Parent PIN"
+                  reason=""
+                  forceCreate
+                  onUnlock={() => setChangingPin(false)}
+                  onCancel={() => setChangingPin(false)}
+                />
+              </div>
+            </div>
+          </Veil>
+        )
+      }
+    >
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        {today.map(([k, v, tone]) => (
+          <div key={k} className={`wc-card ${tone} px-3 py-2.5`}>
+            <p className="font-display text-2xl text-cc-ink leading-none">{v}</p>
+            <p className="text-[13px] font-extrabold text-cc-ink-mid mt-1 leading-tight">{k}</p>
+          </div>
+        ))}
+      </div>
 
-        <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {[
-            ["Words practiced", `${practicedToday}`],
-            ["Quest words done", `${flagsDone}/5`],
-            ["Sentences said", `${stats.sentences}`],
-            ["Play time today", fmtTime(playSecToday(stats))],
-          ].map(([k, v]) => (
-            <div key={k} className="wc-panel px-3 py-2" style={{ background: "rgba(26,28,38,0.9)" }}>
-              <p className="text-[9px] font-black text-white/50 uppercase tracking-wider">{k}</p>
-              <p className="font-display text-lg text-[#ffd83d] pixel-shadow">{v}</p>
-            </div>
-          ))}
+      <div className="mt-3 wc-card p-3">
+        <p className="font-display text-lg text-cc-ink leading-tight">Vocabulary</p>
+        <p className="text-sm font-bold text-cc-ink-mid mt-0.5">
+          Learning: <b className="text-cc-sun-ink">{learning}</b> • Mastered: <b className="text-cc-mint-ink">{mastered}</b> • Needs
+          practice: <b className="text-cc-pink-ink">{stats.learned.filter((w) => masteryOf(stats.profile[w]) <= 1).length}</b>
+        </p>
+        <div className="mt-2 flex gap-1.5 flex-wrap max-h-32 overflow-y-auto">
+          {stats.learned.map((w) => {
+            const vw = WORDS.find((x) => x.w === w);
+            const m = masteryOf(stats.profile[w]);
+            return (
+              <button
+                key={w}
+                className="wc-chip min-h-[40px] px-3 text-sm cursor-pointer"
+                style={{ boxShadow: "0 0 0 2px var(--cc-line)", background: m === 3 ? "#fff3c4" : "#fff" }}
+                aria-label={`Hear ${w}, ${m} of 3 stars`}
+                onClick={() => {
+                  sfx.pop();
+                  speak(w);
+                }}
+              >
+                {vw?.emoji} {w} <span className="text-cc-sun-ink">{"★".repeat(m)}</span>
+              </button>
+            );
+          })}
+          {stats.learned.length === 0 && (
+            <span className="text-sm font-bold text-cc-ink-mid">No words learned yet — they will appear here after the first Word Quest.</span>
+          )}
         </div>
+      </div>
 
-        <div className="mt-3 wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
-          <p className="font-display text-sm text-[#6ee7ff] pixel-shadow">Vocabulary</p>
-          <p className="text-[12px] font-bold text-white/75 mt-1">
-            Learning: <b className="text-[#ffb347]">{learning}</b> • Mastered: <b className="text-[#7dff8a]">{mastered}</b> • Needs
-            practice: <b className="text-[#ff8ab0]">{stats.learned.filter((w) => masteryOf(stats.profile[w]) <= 1).length}</b>
-          </p>
-          <div className="mt-2 flex gap-1.5 flex-wrap max-h-24 overflow-y-auto">
-            {stats.learned.map((w) => {
-              const vw = WORDS.find((x) => x.w === w);
-              const m = masteryOf(stats.profile[w]);
-              return (
-                <button
-                  key={w}
-                  className="wc-btn px-2 py-1 text-[11px]"
-                  style={{ opacity: 0.55 + m * 0.15 }}
-                  onClick={() => {
-                    sfx.pop();
-                    speak(w);
-                  }}
-                >
-                  {vw?.emoji} {w} {"★".repeat(m)}
-                </button>
-              );
-            })}
-            {stats.learned.length === 0 && <span className="text-[12px] font-bold text-white/50">No words learned yet.</span>}
-          </div>
-        </div>
+      <div className="mt-3 grid sm:grid-cols-2 gap-2.5">
+        <Setting row icon={<IconShield size={17} className="text-cc-mint-ink" />} title="Friendly Mode" hint="Creatures cannot hurt the player">
+          <Toggle on={s.friendly} onClick={() => set({ friendly: !s.friendly })} label="Friendly Mode" />
+        </Setting>
+        <Setting row title="Night zombies" hint="Silly, sleepy visitors after sunset">
+          <Toggle on={s.zombies} onClick={() => set({ zombies: !s.zombies })} label="Night zombies" />
+        </Setting>
+        <Setting icon={<IconClock size={16} className="text-cc-blue-ink" />} title="Day length">
+          <Sel value={s.dayLen} options={[[10, "10 min"], [20, "20 min"], [30, "30 min"]]} onChange={(v) => set({ dayLen: v })} />
+        </Setting>
+        <Setting title="Word difficulty">
+          <Sel value={s.difficulty} options={[[0, "Auto"], [1, "1"], [2, "2"], [3, "3"]]} onChange={(v) => set({ difficulty: v })} />
+        </Setting>
+        <Setting title="Daily play limit">
+          <Sel value={s.playLimit} options={[[0, "Off"], [15, "15m"], [30, "30m"], [45, "45m"], [60, "1h"]]} onChange={(v) => set({ playLimit: v })} />
+        </Setting>
+        <Setting icon={<IconMic size={16} className="text-cc-mint-ink" />} title="Speech tolerance">
+          <Sel value={s.tolerance} options={[[0, "Generous"], [1, "Normal"], [2, "Strict"]]} onChange={(v) => set({ tolerance: v })} />
+        </Setting>
+        <Setting title="Graphics (older iPads)">
+          <Sel value={s.quality} options={[[0, "Low"], [1, "Med"], [2, "High"]]} onChange={(v) => set({ quality: v })} />
+        </Setting>
+        <Setting row icon={<IconSound size={16} muted={muted} className="text-cc-lav-ink" />} title="Sound" hint="Music-free effects & voices">
+          <Toggle on={!muted} onClick={onToggleMute} label="Sound" />
+        </Setting>
+      </div>
 
-        <div className="mt-3 grid sm:grid-cols-2 gap-2.5">
-          <div className="wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <div>
-              <p className="text-[12px] font-black flex items-center gap-1.5"><IconShield size={15} className="text-[#6ee7a0]" /> Friendly Mode</p>
-              <p className="text-[10px] font-bold text-white/50">Creatures cannot hurt the player</p>
-            </div>
-            <Toggle on={s.friendly} onClick={() => set({ friendly: !s.friendly })} />
-          </div>
-          <div className="wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <div>
-              <p className="text-[12px] font-black">Night zombies</p>
-              <p className="text-[10px] font-bold text-white/50">Silly visitors after sunset</p>
-            </div>
-            <Toggle on={s.zombies} onClick={() => set({ zombies: !s.zombies })} />
-          </div>
-          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <p className="text-[12px] font-black flex items-center gap-1.5"><IconClock size={14} className="text-[#6ee7ff]" /> Day length</p>
-            <div className="mt-1.5">
-              <Sel value={s.dayLen} options={[[10, "10 min"], [20, "20 min"], [30, "30 min"]]} onChange={(v) => set({ dayLen: v })} />
-            </div>
-          </div>
-          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <p className="text-[12px] font-black">Word difficulty</p>
-            <div className="mt-1.5">
-              <Sel value={s.difficulty} options={[[0, "Auto"], [1, "1"], [2, "2"], [3, "3"]]} onChange={(v) => set({ difficulty: v })} />
-            </div>
-          </div>
-          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <p className="text-[12px] font-black">Daily play limit</p>
-            <div className="mt-1.5">
-              <Sel value={s.playLimit} options={[[0, "Off"], [15, "15m"], [30, "30m"], [45, "45m"], [60, "1h"]]} onChange={(v) => set({ playLimit: v })} />
-            </div>
-          </div>
-          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <p className="text-[12px] font-black flex items-center gap-1.5"><IconMic size={14} className="text-[#7dff8a]" /> Speech tolerance</p>
-            <div className="mt-1.5">
-              <Sel value={s.tolerance} options={[[0, "Generous"], [1, "Normal"], [2, "Strict"]]} onChange={(v) => set({ tolerance: v })} />
-            </div>
-          </div>
-          <div className="wc-panel p-3" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <p className="text-[12px] font-black">Graphics (older iPads)</p>
-            <div className="mt-1.5">
-              <Sel value={s.quality} options={[[0, "Low"], [1, "Med"], [2, "High"]]} onChange={(v) => set({ quality: v })} />
-            </div>
-          </div>
-          <div className="wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
-            <div>
-              <p className="text-[12px] font-black flex items-center gap-1.5"><IconSound size={14} muted={muted} /> Sound</p>
-              <p className="text-[10px] font-bold text-white/50">Music-free effects & voices</p>
-            </div>
-            <Toggle on={!muted} onClick={onToggleMute} />
-          </div>
-        </div>
-
-        <div className="mt-3 wc-panel p-3 flex items-center justify-between gap-2" style={{ background: "rgba(26,28,38,0.9)" }}>
-          <div>
-            <p className="text-[12px] font-black">Parent PIN</p>
-            <p className="text-[10px] font-bold text-white/50">Guards this dashboard and continuing past the daily limit</p>
-          </div>
+      <div className="mt-2.5">
+        <Setting row title="Parent PIN" hint="Guards this dashboard and continuing past the daily limit">
           <button
-            className="wc-btn px-3 py-1.5 text-[11px]"
+            className="wc-btn wc-btn-soft min-h-[44px] px-4 text-sm shrink-0"
             onClick={() => {
               sfx.click();
               setChangingPin(true);
@@ -1064,89 +1565,86 @@ export function ParentDashboard({
           >
             Change PIN
           </button>
-        </div>
-
-        <div className="mt-3 wc-panel p-3" style={{ background: "rgba(60,20,20,0.55)" }}>
-          <p className="text-[12px] font-black text-[#ff9a9a]">Danger zone</p>
-          <div className="mt-1.5 flex items-center gap-2">
-            <button
-              className={`wc-btn ${confirmReset ? "wc-btn-red" : ""} px-3 py-1.5 text-[11px]`}
-              onClick={() => {
-                sfx.click();
-                if (confirmReset) {
-                  onReset();
-                  setConfirmReset(false);
-                } else setConfirmReset(true);
-              }}
-              onBlur={() => setConfirmReset(false)}
-            >
-              {confirmReset ? "Tap again to erase learning progress" : "Reset learning progress"}
-            </button>
-          </div>
-        </div>
-
-        <p className="mt-3 text-[10px] font-bold text-white/45 leading-relaxed">
-          Privacy: Wordcraft stores everything on this device only. The microphone activates solely during speak-a-word
-          practice and audio is processed on-device — no recordings are kept and no data leaves the iPad. There are no
-          ads, chat, accounts, or purchases.
-        </p>
+        </Setting>
       </div>
 
-      {changingPin && (
-        <div className="absolute inset-0 flex items-center justify-center p-4" style={{ zIndex: 76, background: "rgba(6,8,16,0.9)" }}>
-          <div className="wc-panel p-6 w-full max-w-sm anim-pop">
-            <ParentPinGate
-              title="Change Parent PIN"
-              reason=""
-              forceCreate
-              onUnlock={() => setChangingPin(false)}
-              onCancel={() => setChangingPin(false)}
-            />
-          </div>
+      <div className="mt-2.5 wc-card wc-card-pink p-3 flex items-center justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <p className="text-[15px] font-black text-cc-pink-ink">Start over</p>
+          <p className="text-[13px] font-bold text-cc-ink-mid leading-snug">Erases learned words, stars and awards. The world stays.</p>
         </div>
-      )}
-    </div>
+        <button
+          className={`wc-btn ${confirmReset ? "wc-btn-red" : "wc-btn-soft"} min-h-[44px] px-4 text-sm`}
+          onClick={() => {
+            sfx.click();
+            if (confirmReset) {
+              onReset();
+              setConfirmReset(false);
+            } else setConfirmReset(true);
+          }}
+          onBlur={() => setConfirmReset(false)}
+        >
+          {confirmReset ? "Tap again to erase learning progress" : "Reset learning progress"}
+        </button>
+      </div>
+
+      <p className="mt-3 text-[13px] font-bold text-cc-ink-mid leading-relaxed">
+        Privacy: Wordcraft stores everything on this device only. The microphone activates solely during speak-a-word
+        practice and audio is processed on-device — no recordings are kept and no data leaves the device. There are no
+        ads, chat, accounts, or purchases.
+      </p>
+    </Sheet>
   );
 }
 
 // ---------------- OVERLAYS ----------------
 export function PortraitOverlay() {
   return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-8 text-center" style={{ zIndex: 100, background: "#10131a" }}>
-      <IconRotate size={64} className="text-[#ffd83d] anim-hint" />
-      <p className="font-display text-2xl text-white pixel-shadow">Turn your iPad sideways</p>
-      <p className="text-sm font-bold text-white/60">Wordcraft plays best in landscape.</p>
-    </div>
+    <Veil z={100} veil="solid" className="flex-col gap-3 text-center">
+      <Puff size={110} />
+      <IconRotate size={56} className="text-cc-pink-deep anim-wiggle" />
+      <p className="font-display text-3xl text-cc-ink">Turn your screen sideways</p>
+      <p className="text-base font-bold text-cc-ink-mid">Wordcraft plays best in landscape.</p>
+    </Veil>
   );
 }
 
 export function LimitOverlay({ onUnlocked }: { onUnlocked: () => void }) {
   return (
-    <div className="absolute inset-0 flex items-center justify-center p-6" style={{ zIndex: 95, background: "rgba(10,12,24,0.94)" }}>
-      <div className="wc-panel p-6 w-full max-w-sm text-center anim-pop">
-        <div className="flex justify-center gap-1">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <IconStar key={i} size={30} className="text-[#ffd83d] anim-floaty" style={{ animationDelay: `${i * 0.15}s` }} />
-          ))}
-        </div>
-        <h2 className="font-display text-2xl text-[#ffd83d] pixel-shadow mt-3">All played out for today!</h2>
-        <p className="text-sm font-bold text-white/70 mt-2">
-          Your explorer did great today. The blocks will be right here tomorrow — and so will 5 brand-new words!
-        </p>
-        <div className="mt-5">
-          <ParentPinGate title="Continue playing?" reason="Enter your Parent PIN to let play continue today." onUnlock={onUnlocked} />
+    <Veil z={95} veil="calm">
+      <div className="wc-panel wc-dialog max-w-sm short:max-w-2xl text-center anim-pop">
+        <div className="wc-dialog-body short:flex short:items-center short:gap-5" style={{ paddingTop: "1.25rem" }}>
+          <div className="short:flex-1">
+            <div className="flex justify-center">
+              <Puff size={84} mood="sleepy" />
+            </div>
+            <div className="flex justify-center gap-1 mt-1">
+              {[0, 1, 2, 3, 4].map((i) => (
+                <IconStar key={i} size={26} className="text-cc-sun anim-floaty" style={{ animationDelay: `${i * 0.15}s` }} />
+              ))}
+            </div>
+            <h2 className="font-display text-2xl text-cc-ink mt-2 leading-tight">All played out for today!</h2>
+            <p className="text-[15px] font-bold text-cc-ink-mid mt-1.5 leading-snug">
+              Your explorer did great today. The blocks will be right here tomorrow — and so will 5 brand-new words!
+            </p>
+          </div>
+          <div className="mt-4 pt-4 short:mt-0 short:pt-0 border-t-2 short:border-t-0 border-dashed border-cc-line short:flex-1 wc-pin-host">
+            <ParentPinGate title="Continue playing?" reason="Enter your Parent PIN to let play continue today." onUnlock={onUnlocked} />
+          </div>
         </div>
       </div>
-    </div>
+    </Veil>
   );
 }
 
 export function ChestRewardToast({ label }: { label: string }) {
   return (
     <div className="absolute inset-x-0 top-20 flex justify-center pointer-events-none" style={{ zIndex: 82 }}>
-      <div className="anim-pop wc-panel px-4 py-2.5 flex items-center gap-2" style={{ borderColor: "#ffd83d", background: "rgba(74,60,10,0.95)" }}>
-        <IconChest size={20} />
-        <span className="font-display text-sm text-[#ffd83d] pixel-shadow">Chest treasure: {label}!</span>
+      <div className="anim-pop wc-toast wc-toast-award" style={{ width: "auto" }}>
+        <Badge tone="sun">
+          <IconChest size={21} />
+        </Badge>
+        <span className="font-display text-base text-cc-ink pr-1">Chest treasure: {label}!</span>
       </div>
     </div>
   );
