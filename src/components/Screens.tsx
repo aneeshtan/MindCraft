@@ -6,6 +6,7 @@ import {
 import { RECIPES, TRADES, BLOCK_NAME, type Recipe, type Trade } from "../game/blocks";
 import { getBlockIcon } from "../game/textures";
 import { speak, sfx } from "../game/audio";
+import { THEMES, getTheme, isDark, setTheme, type ThemeId } from "../game/theme";
 import { ParentPinGate } from "./ParentPin";
 import { SayWordCard } from "./LearnPanel";
 import {
@@ -82,8 +83,10 @@ export type PuffMood = "happy" | "wow" | "oops" | "sleepy";
  * Puff is a little cloud of pink cotton candy on a paper cone. Pure SVG + CSS:
  * blinks, bobs, follows your finger with its eyes and boings when tapped.
  */
-export function Puff({ size = 120, mood = "happy", bob = true }: { size?: number; mood?: PuffMood; bob?: boolean }) {
-  const uid = useId().replace(/:/g, "");
+type MascotProps = { size?: number; mood?: PuffMood; bob?: boolean };
+
+/** The mascot's eyes follow the finger: writes --px/--py on the svg. */
+function useEyeFollow(mood: PuffMood, reach: number) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -93,13 +96,146 @@ export function Puff({ size = 120, mood = "happy", bob = true }: { size?: number
       const dx = e.clientX - (r.left + r.width / 2);
       const dy = e.clientY - (r.top + r.height * 0.45);
       const d = Math.hypot(dx, dy) || 1;
-      const k = Math.min(1, d / 160) * 2.4;
+      const k = Math.min(1, d / 160) * reach;
       el.style.setProperty("--px", `${((dx / d) * k).toFixed(2)}px`);
       el.style.setProperty("--py", `${((dy / d) * k).toFixed(2)}px`);
     };
     window.addEventListener("pointermove", move, { passive: true });
     return () => window.removeEventListener("pointermove", move);
-  }, [mood]);
+  }, [mood, reach]);
+  return ref;
+}
+
+/**
+ * The game's mascot. In Candy World that is Puff; in Dark Blocks it is Zed,
+ * a goofy green block-head zombie. Same sizes and moods, so every screen can
+ * just ask for "the mascot".
+ */
+export function Puff(props: MascotProps) {
+  return isDark() ? <Zed {...props} /> : <CandyPuff {...props} />;
+}
+
+const ZU = 6; // one Zed pixel, in viewBox units
+const zp = (c: number, r: number, w = 1, h = 1) => ({ x: 18 + c * ZU, y: 12 + r * ZU, width: w * ZU, height: h * ZU });
+
+/** Zed: a friendly pixel zombie head on little shoulders. Original art, drawn square by square. */
+function Zed({ size = 120, mood = "happy", bob = true }: MascotProps) {
+  const ref = useEyeFollow(mood, 3);
+  const dk = "#16300f";
+  const ex = (c: number, r: number) => (
+    <>
+      <rect {...zp(c, r)} /><rect {...zp(c + 2, r)} /><rect {...zp(c + 1, r + 1)} /><rect {...zp(c, r + 2)} /><rect {...zp(c + 2, r + 2)} />
+    </>
+  );
+  return (
+    <svg
+      ref={ref}
+      width={size}
+      height={size * 1.1}
+      viewBox="0 0 120 132"
+      className={bob ? "anim-bob" : undefined}
+      style={{ overflow: "visible" }}
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+    >
+      <rect x="30" y="127" width="60" height="4" fill="rgba(0,0,0,0.4)" />
+      {/* shoulders in a teal shirt */}
+      <rect x="27" y="96" width="66" height="33" fill="#0b1a20" />
+      <rect x="30" y="99" width="60" height="27" fill="#2b8a9a" />
+      <rect x="30" y="99" width="60" height="6" fill="#3aa9bb" />
+      <rect x="78" y="105" width="12" height="21" fill="#237382" />
+      <rect x="48" y="99" width="24" height="9" fill="#58a83c" />
+      {/* head */}
+      <rect x="15" y="9" width="90" height="90" fill={dk} />
+      <rect {...zp(0, 0, 14, 14)} fill="#6cc24a" />
+      <rect {...zp(12, 1, 2, 13)} fill="#58a83c" />
+      <rect {...zp(0, 12, 14, 2)} fill="#58a83c" />
+      <rect {...zp(1, 2, 2, 1)} fill="#8be063" />
+      <rect {...zp(1, 3, 1, 1)} fill="#8be063" />
+      <rect {...zp(10, 3, 2, 2)} fill="#4d9a35" />
+      <rect {...zp(2, 10, 1, 1)} fill="#4d9a35" />
+      <rect {...zp(11, 10, 1, 1)} fill="#4d9a35" />
+      {/* mossy hair */}
+      <g fill="#2f6b22">
+        <rect {...zp(0, 0, 14, 1)} />
+        <rect {...zp(0, 1, 1, 2)} />
+        <rect {...zp(3, 1, 2, 1)} />
+        <rect {...zp(7, 1, 1, 1)} />
+        <rect {...zp(10, 1, 4, 1)} />
+        <rect {...zp(13, 2, 1, 1)} />
+      </g>
+      {/* eyes: one sits a little higher, which is what makes him goofy */}
+      {mood === "sleepy" ? (
+        <g fill={dk}>
+          <rect {...zp(2, 6, 3, 1)} />
+          <rect {...zp(9, 7, 3, 1)} />
+        </g>
+      ) : mood === "oops" ? (
+        <g fill={dk}>
+          {ex(2, 4)}
+          {ex(9, 5)}
+        </g>
+      ) : (
+        <g className="puff-eyes">
+          <rect {...zp(2, 4, 3, 3)} fill="#fff" />
+          <rect {...zp(9, 5, 3, 3)} fill="#fff" />
+          <g className="puff-pupils">
+            {mood === "wow" ? (
+              <>
+                <rect {...zp(2.5, 4.5, 2, 2)} fill="#14141b" />
+                <rect {...zp(9.5, 5.5, 2, 2)} fill="#14141b" />
+              </>
+            ) : (
+              <>
+                <rect x={18 + 2.75 * ZU} y={12 + 4.75 * ZU} width={9} height={9} fill="#14141b" />
+                <rect x={18 + 9.75 * ZU} y={12 + 5.75 * ZU} width={9} height={9} fill="#14141b" />
+              </>
+            )}
+          </g>
+        </g>
+      )}
+      {/* mouth */}
+      {mood === "wow" ? (
+        <rect {...zp(6, 9, 2, 3)} fill={dk} />
+      ) : mood === "oops" ? (
+        <g fill={dk}>
+          <rect {...zp(4, 10, 2, 1)} />
+          <rect {...zp(6, 9, 2, 1)} />
+          <rect {...zp(8, 10, 2, 1)} />
+        </g>
+      ) : mood === "sleepy" ? (
+        <rect {...zp(6, 10, 2, 1)} fill={dk} />
+      ) : (
+        <>
+          <g fill={dk}>
+            <rect {...zp(3, 9, 1, 1)} />
+            <rect {...zp(10, 9, 1, 1)} />
+            <rect {...zp(4, 10, 6, 2)} />
+          </g>
+          <rect {...zp(5, 10)} fill="#fff" />
+          <rect {...zp(8, 11)} fill="#fff" />
+        </>
+      )}
+      {mood === "oops" && (
+        // a plaster on the bonked corner: all better soon
+        <g>
+          <rect {...zp(8, 1, 5, 2)} fill="#f3e2b8" />
+          <rect {...zp(10, 1, 1, 2)} fill="#dcc48e" />
+        </g>
+      )}
+      {mood === "sleepy" && (
+        <g fill="#ffd83d" fontFamily="var(--font-display)" className="anim-floaty">
+          <text x="100" y="18" fontSize="16">z</text>
+          <text x="111" y="5" fontSize="12">z</text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+function CandyPuff({ size = 120, mood = "happy", bob = true }: MascotProps) {
+  const uid = useId().replace(/:/g, "");
+  const ref = useEyeFollow(mood, 2.4);
   const ink = "#5a3e7a";
   return (
     <svg
@@ -203,11 +339,14 @@ export function Puff({ size = 120, mood = "happy", bob = true }: { size?: number
 }
 
 const BOOP_LINES = ["Hee hee!", "That tickles!", "Boop!", "Let's play!", "Yay, hi!", "So fluffy!"];
+const BOOP_LINES_DARK = ["Grrr… hi!", "Bonk!", "Braaains? Nah, blocks!", "Hey, that tickles!", "Rawr! Just kidding.", "Let's dig!"];
 
 /** Puff as a tappable friend: boings, throws hearts, says something new. */
 function PuffButton({ size, onLine }: { size: number; onLine: (line: string) => void }) {
   const [boop, setBoop] = useState(0);
   const [wow, setWow] = useState(false);
+  const dark = isDark();
+  const lines = dark ? BOOP_LINES_DARK : BOOP_LINES;
   useEffect(() => {
     if (!boop) return;
     setWow(true);
@@ -217,13 +356,13 @@ function PuffButton({ size, onLine }: { size: number; onLine: (line: string) => 
   return (
     <button
       type="button"
-      aria-label="Say hi to Puff"
+      aria-label={dark ? "Say hi to Zed" : "Say hi to Puff"}
       className="relative shrink-0 cursor-pointer rounded-full"
       style={{ width: size, height: size * 1.1 }}
       onClick={() => {
         sfx.pop();
         setBoop((b) => b + 1);
-        onLine(BOOP_LINES[boop % BOOP_LINES.length]);
+        onLine(lines[boop % lines.length]);
       }}
     >
       <span key={boop} className={`block ${boop ? "anim-boing" : ""}`}>
@@ -244,7 +383,11 @@ function PuffButton({ size, onLine }: { size: number; onLine: (line: string) => 
                 animationDelay: `${i * 0.04}s`,
               } as CSSProperties}
             >
-              <CandyHeart size={14 + (i % 3) * 5} color={["#ff8fc7", "#ffc857", "#9b7bf0"][i % 3]} />
+              {dark ? (
+                <i className="burst-px" style={{ width: 8 + (i % 3) * 4, height: 8 + (i % 3) * 4, background: ["#7dff8a", "#ffd83d", "#f2f2f2"][i % 3] }} />
+              ) : (
+                <CandyHeart size={14 + (i % 3) * 5} color={["#ff8fc7", "#ffc857", "#9b7bf0"][i % 3]} />
+              )}
             </span>
           );
         })}
@@ -267,7 +410,7 @@ const toneVars = (t: Tone): CSSProperties =>
 
 export function Badge({ tone = "pink", children, className = "" }: { tone?: Tone; children: ReactNode; className?: string }) {
   return (
-    <span className={`wc-badge ${className}`} style={toneVars(tone)}>
+    <span className={`wc-badge ${className}`} data-tone={tone} style={toneVars(tone)}>
       {children}
     </span>
   );
@@ -423,6 +566,154 @@ function useShort(): boolean {
   return short;
 }
 
+// ---------------- THEME PICKER ----------------
+/** A tiny picture of each look, so a child who cannot read yet can still choose. */
+function ThemeSwatch({ id }: { id: ThemeId }) {
+  if (id === "dark") {
+    const stars: [number, number][] = [[10, 8], [30, 16], [52, 6], [70, 20], [96, 10], [112, 24], [22, 30], [84, 34]];
+    return (
+      <svg viewBox="0 0 128 80" className="theme-swatch" shapeRendering="crispEdges" aria-hidden="true">
+        <rect width="128" height="80" fill="#121a33" />
+        <rect y="40" width="128" height="16" fill="#1c2748" />
+        {stars.map(([x, y], i) => (
+          <rect key={i} x={x} y={y} width="2" height="2" fill="#fff" opacity={i % 3 ? 1 : 0.6} />
+        ))}
+        <rect x="96" y="28" width="14" height="14" fill="#f2f0d8" />
+        <rect x="104" y="32" width="4" height="4" fill="#d6d3b4" />
+        {/* grass blocks */}
+        {[0, 16, 32, 48, 64, 80, 96, 112].map((x, i) => (
+          <g key={x}>
+            <rect x={x} y={i === 5 || i === 6 ? 48 : 56} width="16" height="6" fill="#5aa83a" />
+            <rect x={x} y={i === 5 || i === 6 ? 54 : 62} width="16" height="26" fill="#7a5230" />
+            <rect x={x + 4} y={i === 5 || i === 6 ? 60 : 68} width="4" height="4" fill="#63401f" />
+            <rect x={x + 10} y={72} width="4" height="4" fill="#8f6540" />
+            <rect x={x} y={i === 5 || i === 6 ? 48 : 56} width="4" height="2" fill="#76c751" />
+          </g>
+        ))}
+        {/* a little green zombie peeking up */}
+        <rect x="18" y="24" width="36" height="36" fill="#16300f" />
+        <rect x="20" y="26" width="32" height="32" fill="#6cc24a" />
+        <rect x="20" y="26" width="32" height="4" fill="#2f6b22" />
+        <rect x="24" y="34" width="8" height="8" fill="#fff" />
+        <rect x="40" y="36" width="8" height="8" fill="#fff" />
+        <rect x="27" y="37" width="4" height="4" fill="#14141b" />
+        <rect x="43" y="39" width="4" height="4" fill="#14141b" />
+        <rect x="28" y="48" width="16" height="6" fill="#16300f" />
+        <rect x="31" y="48" width="4" height="3" fill="#fff" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 128 80" className="theme-swatch" aria-hidden="true">
+      <defs>
+        <linearGradient id="tsw-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#a9dcff" />
+          <stop offset="0.6" stopColor="#d9c9ff" />
+          <stop offset="1" stopColor="#ffc9e3" />
+        </linearGradient>
+      </defs>
+      <rect width="128" height="80" fill="url(#tsw-sky)" />
+      <g fill="#fff" opacity="0.9">
+        <ellipse cx="96" cy="20" rx="16" ry="6" />
+        <circle cx="90" cy="16" r="7" />
+        <circle cx="101" cy="14" r="6" />
+      </g>
+      <circle cx="26" cy="92" r="40" fill="#9eecc4" />
+      <circle cx="100" cy="100" r="44" fill="#ff9ecb" />
+      <circle cx="66" cy="104" r="36" fill="#c9b3ff" />
+      {/* a puff of cotton candy with a smile */}
+      <path d="M36 50h16l-6.5 18q-1.5 3-3 0z" fill="#fff3dd" />
+      <g fill="#ff9ecb">
+        <circle cx="44" cy="38" r="14" />
+        <circle cx="32" cy="42" r="9" />
+        <circle cx="56" cy="42" r="9" />
+        <circle cx="38" cy="28" r="9" />
+        <circle cx="51" cy="28" r="9" />
+      </g>
+      <circle cx="39" cy="38" r="2.6" fill="#5a3e7a" />
+      <circle cx="49" cy="38" r="2.6" fill="#5a3e7a" />
+      <path d="M40.5 43q3.5 4 7 0" stroke="#5a3e7a" strokeWidth="1.8" strokeLinecap="round" fill="none" />
+      <path d="M112 44l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#fff" />
+      <path d="M72 14l1.5 3.5 3.5 1.5-3.5 1.5-1.5 3.5-1.5-3.5-3.5-1.5 3.5-1.5z" fill="#fff3a6" />
+    </svg>
+  );
+}
+
+/** Half candy, half block: the picture on the "Look" button. */
+function IconLook({ size = 22 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2a10 10 0 0 0 0 20z" fill="#ff8fc7" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
+      <circle cx="8" cy="10" r="1.5" fill="#fff" />
+      <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7z" fill="#22263a" stroke="#fff" strokeWidth="1.4" strokeLinejoin="round" />
+      <rect x="14" y="8" width="5" height="5" fill="#6cc24a" />
+      <rect x="15" y="15" width="3" height="2" fill="#ffd83d" />
+      <path d="M12 2v20" stroke="#fff" strokeWidth="1.6" />
+    </svg>
+  );
+}
+
+/**
+ * Switching a look restarts the game (see game/theme.ts). `before` runs first,
+ * so a world in progress can be saved; then a full-screen card in the colours
+ * of the look we are going to covers the reload.
+ */
+function useThemeSwitch(before?: () => void): [ThemeId | null, (id: ThemeId) => void] {
+  const [to, setTo] = useState<ThemeId | null>(null);
+  const pick = (id: ThemeId) => {
+    if (to || id === getTheme()) return;
+    sfx.click();
+    before?.();
+    setTo(id);
+    setTheme(id);
+  };
+  return [to, pick];
+}
+
+function SwitchingVeil({ to }: { to: ThemeId }) {
+  return (
+    <div className="theme-switching" data-to={to} role="status" aria-live="polite">
+      <div className="theme-switching-card anim-pop">
+        <ThemeSwatch id={to} />
+      </div>
+      <p className="font-display text-3xl short:text-2xl">Switching…</p>
+    </div>
+  );
+}
+
+function ThemeSheet({ onClose, onBeforeSwitch }: { onClose: () => void; onBeforeSwitch?: () => void }) {
+  const current = getTheme();
+  const [to, pick] = useThemeSwitch(onBeforeSwitch);
+  return (
+    <>
+      <Sheet z={62} width="max-w-xl" tone="lav" icon={<IconLook size={26} />} title="Pick your look" sub="Same world, same words. Just a new style!" onClose={onClose}>
+        <div className="grid grid-cols-2 gap-3">
+          {THEMES.map((t) => (
+            <button
+              key={t.id}
+              className="theme-card"
+              aria-pressed={t.id === current}
+              aria-label={t.id === current ? `${t.name} (this is your look now)` : `Switch to ${t.name}`}
+              disabled={!!to}
+              onClick={() => (t.id === current ? onClose() : pick(t.id))}
+            >
+              <ThemeSwatch id={t.id} />
+              <span className="theme-card-name font-display text-xl short:text-lg leading-tight">{t.name}</span>
+              <span className="theme-card-blurb text-[13px] font-bold leading-snug short:hidden">{t.blurb}</span>
+              {t.id === current && (
+                <span className="theme-card-tick">
+                  <IconCheck size={18} strokeWidth={4} />
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </Sheet>
+      {to && <SwitchingVeil to={to} />}
+    </>
+  );
+}
+
 // ---------------- TITLE ----------------
 interface TitleProps {
   hasSave: boolean;
@@ -443,6 +734,8 @@ interface TitleProps {
   onToggleMute: () => void;
   /** optional: open the collection of every word found so far */
   onCollection?: () => void;
+  /** optional: runs just before the game restarts in another look */
+  onBeforeThemeSwitch?: () => void;
 }
 
 const SPLASHES = [
@@ -453,6 +746,15 @@ const SPLASHES = [
   "Caves full of words!",
   "Pet a fluffy sheep today!",
   "Tap me! I'm squishy!",
+];
+const SPLASHES_DARK = [
+  "Grrr… hi! I'm Zed!",
+  "Say words, win loot!",
+  "Dig deep. Build tall!",
+  "Zombies come out at night!",
+  "Caves full of words!",
+  "Build a base before dark!",
+  "Tap me! I don't bite.",
 ];
 
 const LOGO_COLORS = ["#ff6fae", "#ffb52e", "#36c48d", "#4aa8ee", "#9b7bf0", "#ff6fae", "#ffb52e", "#36c48d", "#4aa8ee"];
@@ -510,7 +812,7 @@ function TitleDecor() {
 
 function RoundBtn({ tone, icon, label, onClick }: { tone: Tone; icon: ReactNode; label: ReactNode; onClick: () => void }) {
   return (
-    <button className="wc-round" style={toneVars(tone)} onClick={onClick}>
+    <button className="wc-round" data-tone={tone} style={toneVars(tone)} onClick={onClick}>
       <span className="disc">{icon}</span>
       <span>{label}</span>
     </button>
@@ -520,18 +822,29 @@ function RoundBtn({ tone, icon, label, onClick }: { tone: Tone; icon: ReactNode;
 export function TitleScreen(p: TitleProps) {
   const short = useShort();
   const [confirmNew, setConfirmNew] = useState(false);
-  const [line, setLine] = useState(SPLASHES[0]);
+  const [showLook, setShowLook] = useState(false);
+  // until the picker has been opened once, its button hops to say "try me"
+  const [lookSeen, setLookSeen] = useState(() => {
+    try {
+      return localStorage.getItem("wc_look_seen") === "1";
+    } catch {
+      return true;
+    }
+  });
+  const dark = isDark();
+  const splashes = dark ? SPLASHES_DARK : SPLASHES;
+  const [line, setLine] = useState(splashes[0]);
   const idx = useRef(0);
   const quiet = useRef(0);
   useEffect(() => {
     const id = window.setInterval(() => {
       // let a tap reaction stay on screen for a moment before chatting on
       if (Date.now() < quiet.current) return;
-      idx.current = (idx.current + 1) % SPLASHES.length;
-      setLine(SPLASHES[idx.current]);
+      idx.current = (idx.current + 1) % splashes.length;
+      setLine(splashes[idx.current]);
     }, 3600);
     return () => window.clearInterval(id);
-  }, []);
+  }, [splashes]);
   const allDone = p.wordsTotal > 0 && p.wordsDone >= p.wordsTotal;
   const starSize = short ? 24 : 32;
   const ic = short ? 24 : 30;
@@ -562,6 +875,24 @@ export function TitleScreen(p: TitleProps) {
           )}
           <button className="wc-btn wc-btn-soft h-11 px-4 text-sm" onClick={p.onParents}>
             <IconGear size={17} /> Parents
+          </button>
+          <button
+            className={`wc-btn wc-btn-soft title-look h-11 text-sm ${lookSeen ? "" : "anim-hint is-new"}`}
+            onClick={() => {
+              sfx.click();
+              setShowLook(true);
+              if (!lookSeen) {
+                setLookSeen(true);
+                try {
+                  localStorage.setItem("wc_look_seen", "1");
+                } catch {
+                  /* noop */
+                }
+              }
+            }}
+            aria-label="Change the look"
+          >
+            <IconLook size={24} /> <span className="title-look-label">Look</span>
           </button>
           <button
             className="wc-btn wc-btn-soft w-11 h-11"
@@ -667,11 +998,13 @@ export function TitleScreen(p: TitleProps) {
               <IconClock size={15} className="text-cc-blue-ink" /> {p.stats.days.length} days
             </span>
           </div>
-          <p className="short:hidden self-end rounded-full bg-white/70 px-3 py-1 text-xs font-extrabold text-cc-ink-mid">
+          <p className="title-note short:hidden self-end rounded-full bg-white/70 px-3 py-1 text-xs font-extrabold text-cc-ink-mid">
             Offline • No ads • No chat • Just blocks and words
           </p>
         </div>
       </div>
+
+      {showLook && <ThemeSheet onClose={() => { sfx.click(); setShowLook(false); }} onBeforeSwitch={p.onBeforeThemeSwitch} />}
 
       {confirmNew && (
         <Veil z={60}>
@@ -790,9 +1123,10 @@ export function PauseScreen(p: PauseProps) {
 
 // ---------------- DEATH ----------------
 export function DeathScreen({ stats, onRespawn, onQuit }: { stats: DeathStats; onRespawn: () => void; onQuit: () => void }) {
+  const dark = isDark();
   const rows: [string, string, string][] = [
     ["Blocks mined", `${stats.blocksMined}`, "wc-card-blue"],
-    ["Silly zombies poofed", `${stats.mobsDefeated}`, "wc-card-mint"],
+    [dark ? "Zombies bonked" : "Silly zombies poofed", `${stats.mobsDefeated}`, "wc-card-mint"],
     ["Word chests opened", `${stats.chestsOpened}`, "wc-card-sun"],
     ["Time exploring", fmtTime(stats.timePlayed), "wc-card-pink"],
   ];
@@ -803,11 +1137,15 @@ export function DeathScreen({ stats, onRespawn, onQuit }: { stats: DeathStats; o
           <div className="flex items-center justify-center gap-3 short:gap-4 flex-col short:flex-row">
             <div className="relative shrink-0">
               <Puff size={96} mood="oops" />
-              <CandyHeart size={20} style={{ position: "absolute", left: -14, top: 8 }} />
-              <CandyHeart size={14} color="#c9b3ff" style={{ position: "absolute", right: -10, top: 30 }} />
+              {!dark && (
+                <>
+                  <CandyHeart size={20} style={{ position: "absolute", left: -14, top: 8 }} />
+                  <CandyHeart size={14} color="#c9b3ff" style={{ position: "absolute", right: -10, top: 30 }} />
+                </>
+              )}
             </div>
             <div>
-              <h2 className="font-display text-3xl short:text-2xl text-cc-pink-ink leading-tight">Oh no, you poofed!</h2>
+              <h2 className="font-display text-3xl short:text-2xl text-cc-pink-ink leading-tight">{dark ? "Bonk! Oh no, you poofed!" : "Oh no, you poofed!"}</h2>
               <p className="text-base font-bold text-cc-ink mt-1">No worries — every explorer respawns!</p>
             </div>
           </div>
@@ -922,7 +1260,7 @@ const STICKER_CATEGORIES: { name: string; words: string[] }[] = [
 function ProgressBar({ value, total }: { value: number; total: number }) {
   const pct = total > 0 ? Math.round((value / total) * 100) : 0;
   return (
-    <div className="h-4 rounded-full bg-[#efe4ff] overflow-hidden" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={total}>
+    <div className="wc-track h-4 rounded-full bg-[#efe4ff] overflow-hidden" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={total}>
       <div className="h-full rounded-full wc-rainbow-bar transition-[width] duration-700" style={{ width: `${Math.max(pct, value > 0 ? 6 : 0)}%` }} />
     </div>
   );
@@ -952,7 +1290,7 @@ function StickerBook({ stats }: { stats: Stats }) {
           <div key={cat.name} className="mt-4">
             <p className="font-display text-lg text-cc-ink flex items-center gap-2">
               {cat.name}
-              <span className={`wc-chip px-2.5 py-0.5 text-[13px] ${full ? "text-cc-mint-ink" : "text-cc-ink-mid"}`} style={{ boxShadow: "0 0 0 2px var(--cc-line)" }}>
+              <span className={`wc-chip wc-chip-flat px-2.5 py-0.5 text-[13px] ${full ? "text-cc-mint-ink" : "text-cc-ink-mid"}`}>
                 {full && <IconCheck size={13} />} {catFound}/{cat.words.length}
               </span>
             </p>
@@ -972,7 +1310,7 @@ function StickerBook({ stats }: { stats: Stats }) {
                         <div className="font-display text-[13px] text-cc-ink truncate w-full text-center">{w}</div>
                       </>
                     ) : (
-                      <div className="font-display text-2xl text-[#cdb9f3]" aria-label="Not found yet">?</div>
+                      <div className="wc-unknown font-display text-2xl text-[#cdb9f3]" aria-label="Not found yet">?</div>
                     )}
                   </div>
                 );
@@ -1026,22 +1364,15 @@ export function AwardsScreen({ stats, onClose }: { stats: Stats; onClose: () => 
               return (
                 <div key={a.id} className={`wc-card p-3 flex items-center gap-3 ${has ? "wc-card-sun" : "wc-card-ghost"}`}>
                   <div className="relative shrink-0">
-                    <div
-                      className="w-14 h-14 rounded-full grid place-items-center border-[3px] border-white"
-                      style={
-                        has
-                          ? { background: "linear-gradient(180deg,#ffe9a3,#ffc857)", color: "#8a4b00", boxShadow: "0 3px 0 #e79f2c, 0 0 0 3px rgba(255,200,87,0.35)" }
-                          : { background: "#ece2fb", color: "#a892cf", boxShadow: "0 3px 0 #d5c2f2" }
-                      }
-                    >
+                    <div className={`wc-medal ${has ? "on" : ""} w-14 h-14 rounded-full grid place-items-center border-[3px] border-white`}>
                       <Ic size={28} />
                     </div>
                     {has ? (
-                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full grid place-items-center text-white border-2 border-white" style={{ background: "#36b884" }}>
+                      <span className="wc-medal-mark on absolute -right-1 -bottom-1 w-6 h-6 rounded-full grid place-items-center text-white border-2 border-white">
                         <IconCheck size={13} strokeWidth={4} />
                       </span>
                     ) : (
-                      <span className="absolute -right-1 -bottom-1 w-6 h-6 rounded-full grid place-items-center text-white border-2 border-white" style={{ background: "#b79cf7" }}>
+                      <span className="wc-medal-mark absolute -right-1 -bottom-1 w-6 h-6 rounded-full grid place-items-center text-white border-2 border-white">
                         <IconLock size={13} />
                       </span>
                     )}
@@ -1171,8 +1502,7 @@ export function MyWordsScreen({
                 </div>
                 <div className="mt-1.5 flex justify-center">
                   <span
-                    className="w-11 h-9 rounded-full grid place-items-center text-white"
-                    style={{ background: "linear-gradient(180deg,#a9deff,#6cbdf7)", boxShadow: "0 2.5px 0 #4497dc" }}
+                    className="wc-dot-blue w-11 h-9 rounded-full grid place-items-center text-white"
                     onClick={(e) => {
                       e.stopPropagation();
                       sfx.pop();
@@ -1409,6 +1739,7 @@ export function ParentDashboard({
   onClose,
   onChange,
   onReset,
+  onBeforeThemeSwitch,
 }: {
   stats: Stats;
   muted: boolean;
@@ -1416,7 +1747,10 @@ export function ParentDashboard({
   onClose: () => void;
   onChange: (s: Settings) => void;
   onReset: () => void;
+  /** optional: runs just before the game restarts in another look */
+  onBeforeThemeSwitch?: () => void;
 }) {
+  const [switchingTo, pickTheme] = useThemeSwitch(onBeforeThemeSwitch);
   const [unlocked, setUnlocked] = useState(false);
   const [changingPin, setChangingPin] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -1470,7 +1804,9 @@ export function ParentDashboard({
       sub="Today at a glance, and the settings that shape play."
       onClose={onClose}
       over={
-        changingPin && (
+        switchingTo ? (
+          <SwitchingVeil to={switchingTo} />
+        ) : changingPin && (
           <Veil z={76} veil="calm">
             <div className="wc-panel wc-dialog max-w-sm anim-pop">
               <div className="wc-dialog-body wc-pin-host" style={{ paddingTop: "1.25rem" }}>
@@ -1509,8 +1845,7 @@ export function ParentDashboard({
             return (
               <button
                 key={w}
-                className="wc-chip min-h-[40px] px-3 text-sm cursor-pointer"
-                style={{ boxShadow: "0 0 0 2px var(--cc-line)", background: m === 3 ? "#fff3c4" : "#fff" }}
+                className={`wc-chip wc-chip-flat wc-chip-word ${m === 3 ? "gold" : ""} min-h-[40px] px-3 text-sm cursor-pointer`}
                 aria-label={`Hear ${w}, ${m} of 3 stars`}
                 onClick={() => {
                   sfx.pop();
@@ -1551,6 +1886,9 @@ export function ParentDashboard({
         </Setting>
         <Setting row icon={<IconSound size={16} muted={muted} className="text-cc-lav-ink" />} title="Sound" hint="Music-free effects & voices">
           <Toggle on={!muted} onClick={onToggleMute} label="Sound" />
+        </Setting>
+        <Setting icon={<IconLook size={18} />} title="Look" hint="Only the style changes. The game restarts to switch.">
+          <Sel value={getTheme()} options={THEMES.map((t): [ThemeId, string] => [t.id, t.name])} onChange={pickTheme} />
         </Setting>
       </div>
 

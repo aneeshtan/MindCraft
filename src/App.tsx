@@ -555,6 +555,12 @@ export default function App() {
     if (!m) sfx.click();
   };
 
+  // Changing the look reloads the page. A world being played is saved first,
+  // through the same path "Save & Menu" uses, so nothing built is lost.
+  const saveBeforeThemeSwitch = () => {
+    if (screen === "game") engineRef.current?.saveGame();
+  };
+
   const handleSettings = (s2: Settings) => {
     const st = getStats();
     st.settings = s2;
@@ -655,12 +661,8 @@ export default function App() {
             <div key={traderMsg.id} className="absolute left-1/2 -translate-x-1/2 bottom-40 pointer-events-none" style={{ zIndex: 26 }}>
               <div className="anim-bubble flex items-end gap-2">
                 {/* a round, friendly trader face */}
-                <div
-                  className="w-14 h-14 shrink-0 rounded-full relative border-[3px] border-white"
-                  style={{ background: "linear-gradient(180deg,#ffe1c8,#ffc6a8)", boxShadow: "0 0 0 2.5px var(--cc-line), 0 6px 12px rgba(120,80,170,0.25)" }}
-                  aria-hidden="true"
-                >
-                  <span className="absolute left-0 right-0 -top-1 h-5 rounded-t-full" style={{ background: "#9b7bf0" }} />
+                <div className="wc-trader-face w-14 h-14 shrink-0 rounded-full relative border-[3px] border-white" aria-hidden="true">
+                  <span className="wc-trader-hat absolute left-0 right-0 -top-1 h-5 rounded-t-full" />
                   <span className="absolute left-[13px] top-[24px] w-2 h-2.5 rounded-full bg-cc-ink" />
                   <span className="absolute right-[13px] top-[24px] w-2 h-2.5 rounded-full bg-cc-ink" />
                   <span className="absolute left-[7px] top-[32px] w-2.5 h-1.5 rounded-full bg-cc-pink-deep opacity-50" />
@@ -740,7 +742,7 @@ export default function App() {
         <Veil z={58}>
           <div className="w-full max-w-md">
             <div className="text-center mb-2">
-              <span className="wc-chip px-4 py-1.5 font-display text-base text-cc-sun-ink anim-pop" style={{ fontWeight: 400, boxShadow: "0 0 0 2.5px #ffd97a, 0 4px 10px rgba(120,80,170,0.22)" }}>
+              <span className="wc-chip wc-chip-chest px-4 py-1.5 font-display text-base text-cc-sun-ink anim-pop" style={{ fontWeight: 400 }}>
                 <IconChest size={18} />
                 Word Chest! Say the word to open it
               </span>
@@ -809,6 +811,7 @@ export default function App() {
           }}
           onInstall={handleInstall}
           onToggleMute={toggleMute}
+          onBeforeThemeSwitch={saveBeforeThemeSwitch}
           onCollection={() => {
             sfx.click();
             setStats(getStats());
@@ -941,8 +944,8 @@ export default function App() {
             ] as const).map(([id, emoji, name, hint, tone]) => (
               <button
                 key={id}
-                className={`wc-btn ${tone} short:flex-1 short:flex-col min-h-[76px] px-4 text-xl short:text-base`}
-                style={{ borderRadius: 26, justifyContent: "flex-start", gap: "0.85rem" }}
+                className={`wc-btn wc-game-btn ${tone} short:flex-1 short:flex-col min-h-[76px] px-4 text-xl short:text-base`}
+                style={{ justifyContent: "flex-start", gap: "0.85rem" }}
                 onClick={() => {
                   sfx.click();
                   setShowGamesPicker(false);
@@ -1027,6 +1030,7 @@ export default function App() {
           }}
           onChange={handleSettings}
           onReset={handleReset}
+          onBeforeThemeSwitch={saveBeforeThemeSwitch}
         />
       )}
 
@@ -1066,7 +1070,7 @@ export default function App() {
               <>Tap <b className="text-cc-blue-ink">Add</b> — it now opens full-screen like an app!</>,
             ].map((step, i) => (
               <li key={i} className="wc-card px-3 py-2.5 flex items-center gap-3 text-[15px] font-bold text-cc-ink">
-                <span className="w-8 h-8 shrink-0 rounded-full grid place-items-center font-display text-white" style={{ background: "linear-gradient(180deg,#a9deff,#6cbdf7)", boxShadow: "0 2.5px 0 #4497dc" }}>
+                <span className="wc-dot-blue w-8 h-8 shrink-0 rounded-full grid place-items-center font-display text-white">
                   {i + 1}
                 </span>
                 <span>{step}</span>

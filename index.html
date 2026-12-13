@@ -70,7 +70,35 @@
           animation: none;
         }
       }
+      /* Dark Blocks: night-dark from the first frame, three hopping pixel blocks */
+      html[data-theme="dark"],
+      html[data-theme="dark"] body {
+        background: #10131a;
+      }
+      html[data-theme="dark"] #root {
+        background: none;
+      }
+      html[data-theme="dark"] .boot i {
+        border-radius: 0;
+        border: 3px solid #000;
+        background: #4e8f2a;
+        box-shadow: inset 3px 3px 0 rgba(255, 255, 255, 0.35), inset -3px -3px 0 rgba(0, 0, 0, 0.35);
+      }
+      html[data-theme="dark"] .boot i:nth-child(2) {
+        background: #ffd83d;
+      }
+      html[data-theme="dark"] .boot i:nth-child(3) {
+        background: #6d6d6d;
+      }
     </style>
+    <script>
+      // pick the saved look before the first paint (main.tsx confirms it at boot)
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem("wc_theme") === "dark" ? "dark" : "candy";
+      } catch (e) {
+        document.documentElement.dataset.theme = "candy";
+      }
+    </script>
   </head>
   <body>
     <div id="root"><div class="boot" role="status" aria-label="Loading"><i></i><i></i><i></i></div></div>
