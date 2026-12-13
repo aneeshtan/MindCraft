@@ -32,7 +32,7 @@ function GameShell({ title, color, onClose, onComplete, children }: GameShellPro
           <button className="wc-btn wc-btn-soft cc-round cc-close" onClick={onClose} aria-label="Close">
             <IconX size={18} />
           </button>
-          <h2 className="cc-title text-4xl" style={{ color }}>
+          <h2 className="cc-title mg-title text-4xl" style={{ "--mg-c": color } as CSSProperties}>
             {won ? "Great Job!" : "Nice Try!"}
           </h2>
           <div className="mg-final-stars mt-4">
@@ -67,7 +67,7 @@ function GameShell({ title, color, onClose, onComplete, children }: GameShellPro
           <IconX size={18} />
         </button>
         <div className="pr-12">
-          <h2 className="cc-title text-2xl sm:text-[28px]" style={{ color }}>
+          <h2 className="cc-title mg-title text-2xl sm:text-[28px]" style={{ "--mg-c": color } as CSSProperties}>
             {title}
           </h2>
           <div className="mt-1.5 flex items-center gap-2.5">

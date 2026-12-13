@@ -26,14 +26,6 @@ const STATUS_TEXT: Record<NetStatus, string> = {
   error: "Could not connect",
 };
 
-// deep enough to read as text on a cream chip
-const STATUS_COLOR: Record<NetStatus, string> = {
-  offline: "#9b8bb5",
-  connecting: "#e0961c",
-  online: "#27a874",
-  error: "#e0567f",
-};
-
 interface LobbyProps {
   identity: Identity;
   status: NetStatus;
@@ -109,7 +101,7 @@ export function MultiplayerScreen(p: LobbyProps) {
 
         {/* connection */}
         <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <span className="wc-chip mp-status" style={{ color: STATUS_COLOR[p.status] }}>
+          <span className={`wc-chip mp-status is-${p.status}`}>
             <span className={`mp-dot ${p.status === "connecting" ? "is-busy" : ""}`} />
             {STATUS_TEXT[p.status]}
           </span>
@@ -184,7 +176,7 @@ export function MultiplayerScreen(p: LobbyProps) {
         <div className="mt-3 sm:mt-4">
           <div className="flex items-center justify-between gap-2">
             <p className="cc-title text-lg flex items-center gap-2">
-              <IconStar size={18} className="text-[#ffc23d]" /> Worlds you can join
+              <IconStar size={18} className="cc-star" /> Worlds you can join
             </p>
             <button
               className="wc-btn wc-btn-soft mp-small"
@@ -297,7 +289,7 @@ export function FriendsBar({
     <div className="mp-friends" style={{ zIndex: 24 }}>
       {friends.length === 0 ? (
         <span className="wc-chip mp-friend mp-waiting">
-          <span className="mp-dot is-busy" style={{ color: "#4aa8ee" }} />
+          <span className="mp-dot is-busy" />
           World {code} · waiting for a friend
         </span>
       ) : (

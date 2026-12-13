@@ -252,8 +252,9 @@ function soundOutWord(word: string, onDone: () => void, onLetter?: (i: number) =
   next();
 }
 
-const LETTER_COLORS = ["#ff6fae", "#4aa8ee", "#2fb37f", "#f09a1a", "#9b7bf0"];
-const BURST_COLORS = ["#ffc23d", "#ff8fc7", "#6cbdf7", "#5fdca6", "#b79cf7"];
+// five-colour cycles; the actual colours live in hud.css so each skin has its own
+const LETTER_COLORS = [0, 1, 2, 3, 4].map((i) => `var(--lp-letter-${i})`);
+const BURST_COLORS = [0, 1, 2, 3, 4].map((i) => `var(--cc-burst-${i})`);
 
 /** A ring of stars and sparkles that pops out from the centre of its (relative) parent. */
 export function Burst({ n = 10 }: { n?: number }) {
@@ -902,7 +903,7 @@ export default function LearnPanel({ engine, tolerance, onClose, onProgress, onA
               today.sentenceDone ? (
                 <div className="cc-inset cc-inset-mint p-3.5 text-center">
                   <p className="cc-title text-xl flex items-center justify-center gap-2">
-                    <IconStar size={22} className="text-[#ffc23d]" /> Quest complete! You are a word star!
+                    <IconStar size={22} className="cc-star" /> Quest complete! You are a word star!
                   </p>
                   <p className="text-sm cc-sub mt-1">Keep exploring — word chests are hiding out there.</p>
                 </div>

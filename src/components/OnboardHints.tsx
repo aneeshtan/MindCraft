@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { sfx } from "../game/audio";
-import { IconHand } from "./icons";
+import { isDark } from "../game/theme";
+import { IconHand, PixelArt, type PxArt } from "./icons";
 
 const STEPS = [
   {
@@ -53,6 +54,31 @@ function Puff({ size = 76 }: { size?: number }) {
   );
 }
 
+/** Dark Blocks guide: a goofy, friendly green zombie head with a big toothy grin. */
+const ZOMBIE: PxArt = {
+  cell: 1.5,
+  rows: [
+    "................",
+    "..dddddddddddd..",
+    ".dddddddddddddd.",
+    ".dGddGGdddGdGdd.",
+    ".GGGGGGGGGGGGGG.",
+    ".GpGGGGGGGGGGGG.",
+    ".GKKKGGGGGGKKKG.",
+    ".GKWKGGGGGGKWKG.",
+    ".GKKKGGggGGKKKG.",
+    ".GGGGGGggGGGGGG.",
+    ".GGMMMMMMMMMMGG.",
+    ".GGGMWMMMMWMGGG.",
+    ".GGGGMMMMMMGGpG.",
+    ".gGGGGGGGGGGGGg.",
+    "..gggggggggggg..",
+    "................",
+  ],
+  fills: { G: "#6cc04a", g: "#4f9a36", d: "#2f6a24", p: "#93e06c", K: "#161a15", W: "#ffffff", M: "#234a1b" },
+  outline: "#0b0d0a",
+};
+
 interface Box {
   x: number;
   y: number;
@@ -89,6 +115,9 @@ export default function OnboardHints({ onDone }: { onDone: () => void }) {
   const last = step === STEPS.length - 1;
   const box = useTargetBox(s.target);
   const pad = 7;
+  const dark = isDark();
+  // the joystick knob is only pink in Candy World
+  const text = dark && step === 0 ? "Slide the grey stick to walk around" : s.text;
   return (
     <div className="absolute inset-0 pointer-events-none" style={{ zIndex: 27 }}>
       {/* a glowing ring around the thing being talked about, and a hand showing the gesture */}
@@ -123,10 +152,10 @@ export default function OnboardHints({ onDone }: { onDone: () => void }) {
           <span className="cc-ribbon ob-step">
             {step + 1} / {STEPS.length}
           </span>
-          <Puff />
+          {dark ? <PixelArt art={ZOMBIE} size={64} className="ob-puff ob-buddy" /> : <Puff />}
           <div className="min-w-0 flex-1">
             <h3 className="cc-title text-2xl">{s.title}</h3>
-            <p className="mt-0.5 text-[15px] font-extrabold text-cc-ink-soft leading-snug">{s.text}</p>
+            <p className="mt-0.5 text-[15px] font-extrabold text-cc-ink-soft leading-snug">{text}</p>
             <div className="mt-2 flex items-center justify-between gap-3">
               <span className="ob-dots" aria-hidden="true">
                 {STEPS.map((_, i) => (
