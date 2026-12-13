@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { atlasUV, getTileCanvas, tileOfFace, CROSS } from "./textures";
+import { isDark } from "./theme";
 
 /**
  * Soft, round, sparkly effects: one pooled particle system (a single draw
@@ -44,8 +45,10 @@ export function blockColor(id: number, fallback: RGB): RGB {
       g /= n * 255;
       b /= n * 255;
       const l = (r + g + b) / 3;
-      const sat = 1.25;
-      const lift = 0.06;
+      // Dark Blocks crumbs keep the block's true colour
+      const dark = isDark();
+      const sat = dark ? 1 : 1.25;
+      const lift = dark ? 0 : 0.06;
       out = [
         Math.min(1, Math.max(0, l + (r - l) * sat + lift)),
         Math.min(1, Math.max(0, l + (g - l) * sat + lift)),
@@ -63,15 +66,28 @@ export function blockColor(id: number, fallback: RGB): RGB {
 // particle sprite sheet: 4 x 2 cells. Grey 0.8 = "the particle's colour",
 // lighter = a white highlight, darker = shading.
 // ------------------------------------------------------------------------
-export const SHAPE = { DOT: 0, SPARKLE: 1, HEART: 2, PETAL: 3, BUTTERFLY: 4, BUBBLE: 5, GLOW: 6, STAR: 7 } as const;
+export const SHAPE = {
+  DOT: 0, SPARKLE: 1, HEART: 2, PETAL: 3, BUTTERFLY: 4, BUBBLE: 5, GLOW: 6, STAR: 7,
+  // square pixel shapes — only on the Dark Blocks sheet (its third row)
+  SQUARE: 8, LEAF: 9, PLUS: 10, PIXHEART: 11,
+} as const;
+/**
+ * Dark Blocks swaps the round candy shapes for pixel ones wherever they are
+ * emitted, so every effect in the game follows the skin without each call
+ * site having to know about it. (GLOW stays: fireflies and flashes are soft.)
+ */
+const DARK_SHAPE = [
+  SHAPE.SQUARE, SHAPE.PLUS, SHAPE.PIXHEART, SHAPE.LEAF, SHAPE.BUTTERFLY, SHAPE.SQUARE, SHAPE.GLOW, SHAPE.PLUS,
+  SHAPE.SQUARE, SHAPE.LEAF, SHAPE.PLUS, SHAPE.PIXHEART,
+];
 /** How a particle lives: POP squashes in and shrinks out, FLOAT fades in and drifts, PUFF swells as it fades, FLUTTER flies like a butterfly. */
 export const MODE = { POP: 0, FLOAT: 1, PUFF: 2, FLUTTER: 3 } as const;
 
-function makeSpriteSheet(): THREE.CanvasTexture {
+function makeSpriteSheet(rows: number): THREE.CanvasTexture {
   const S = 64;
   const c = document.createElement("canvas");
   c.width = S * 4;
-  c.height = S * 2;
+  c.height = S * rows;
   const g = c.getContext("2d")!;
   const BASE = "#cccccc";
   const cell = (i: number, draw: () => void) => {
@@ -208,6 +224,64 @@ function makeSpriteSheet(): THREE.CanvasTexture {
     shine(-4, -5, 9, 0.85);
   });
 
+  if (rows > 2) {
+    // ---- Dark Blocks: chunky pixel shapes on an 8x8 grid, hard edges ----
+    const U = 6; // one "pixel"
+    const px = (rowsOf: string[], shade: Record<string, string>) => {
+      const h = rowsOf.length;
+      const w = rowsOf[0].length;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const col = shade[rowsOf[y][x]];
+          if (!col) continue;
+          g.fillStyle = col;
+          g.fillRect((x - w / 2) * U, (y - h / 2) * U, U, U);
+        }
+      }
+    };
+    const TONES = { "#": BASE, o: "#a6a6a6", "+": "#f4f4f4" };
+    // 8 square crumb: lit top-left edge, shaded bottom-right
+    cell(8, () => px([
+      "++++++#",
+      "+#####o",
+      "+#####o",
+      "+#####o",
+      "+#####o",
+      "+#####o",
+      "#oooooo",
+    ], TONES));
+    // 9 leaf
+    cell(9, () => px([
+      "....##.",
+      "..####.",
+      ".##+##.",
+      ".#+##o.",
+      "##+#o..",
+      "o##o...",
+      "o......",
+    ], TONES));
+    // 10 plus-shaped pixel sparkle
+    cell(10, () => px([
+      "...#...",
+      "...#...",
+      "..#+#..",
+      "##+++##",
+      "..#+#..",
+      "...#...",
+      "...#...",
+    ], TONES));
+    // 11 pixel heart
+    cell(11, () => px([
+      ".##.##.",
+      "#+#####",
+      "#+####o",
+      "#####oo",
+      ".###oo.",
+      "..#oo..",
+      "...o...",
+    ], TONES));
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.flipY = false;
   tex.colorSpace = THREE.NoColorSpace;
@@ -216,6 +290,9 @@ function makeSpriteSheet(): THREE.CanvasTexture {
   tex.magFilter = THREE.LinearFilter;
   return tex;
 }
+
+/** Sprite-sheet rows: the candy sheet has 2, the Dark Blocks one adds a row of pixel shapes. */
+const sheetRows = (dark: boolean) => (dark ? 3 : 2);
 
 const P_VERT = /* glsl */ `
 attribute vec4 aColor;
@@ -238,6 +315,7 @@ const P_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uMap;
 uniform float uTime;
+uniform vec2 uCell;
 varying vec4 vColor;
 varying vec4 vInfo;
 void main() {
@@ -246,13 +324,14 @@ void main() {
   if (shape == 4.0) {
     // butterflies flap: squeeze the wings in and out
     uv.x /= 0.3 + 0.7 * abs(sin(uTime * 10.0 + vInfo.w * 9.0));
-  } else {
+  } else if (shape < 7.5 || shape == 9.0) {
+    // (the Dark Blocks pixel shapes, 8 and up, stay square-on; only its leaf tumbles)
     float s = sin(vInfo.z), c = cos(vInfo.z);
     uv = vec2(c * uv.x - s * uv.y, s * uv.x + c * uv.y);
   }
   if (abs(uv.x) > 0.485 || abs(uv.y) > 0.485) discard;
   vec2 cell = vec2(mod(shape, 4.0), floor(shape / 4.0));
-  vec4 t = texture2D(uMap, (cell + uv + 0.5) * vec2(0.25, 0.5));
+  vec4 t = texture2D(uMap, (cell + uv + 0.5) * uCell);
   float a = t.a * vColor.a;
   if (a < 0.004) discard;
   vec3 col = vColor.rgb * min(1.0, t.r / 0.8);
@@ -281,8 +360,10 @@ export class Particles {
   private mode = new Uint8Array(MAX_P);
   private time = 0;
   private steal = 0;
+  private dark: boolean;
 
   constructor() {
+    const dark = (this.dark = isDark());
     const geo = new THREE.BufferGeometry();
     const dyn = (n: number) => {
       const a = new THREE.BufferAttribute(new Float32Array(MAX_P * n), n);
@@ -298,7 +379,11 @@ export class Particles {
     geo.setAttribute("aMisc", this.miscA);
     geo.setAttribute("aFx", this.fxA);
     geo.setDrawRange(0, 0);
-    this.uniforms = { uMap: { value: makeSpriteSheet() }, uScale: { value: 600 }, uTime: { value: 0 } };
+    const rows = sheetRows(dark);
+    this.uniforms = {
+      uMap: { value: makeSpriteSheet(rows) }, uScale: { value: 600 }, uTime: { value: 0 },
+      uCell: { value: new THREE.Vector2(0.25, 1 / rows) },
+    };
     this.points = new THREE.Points(
       geo,
       new THREE.ShaderMaterial({
@@ -322,6 +407,15 @@ export class Particles {
     life: number, size: number, c: RGB, shape: number, mode: number,
     grav = 0, drag = 0, add = 0, twinkle = 0, spin = 0, alpha = 1
   ): void {
+    if (this.dark) {
+      shape = DARK_SHAPE[shape] ?? shape;
+      // pixel shapes stay upright and never twinkle-fade: they just pop
+      if (shape >= SHAPE.SQUARE) {
+        if (shape !== SHAPE.LEAF) spin = 0;
+        twinkle *= 0.5;
+        add = 0;
+      }
+    }
     let i: number;
     if (this.count < MAX_P) i = this.count++;
     else {
@@ -522,6 +616,38 @@ void main() {
   gl_FragColor = vec4(col * a, a);
 }`;
 
+// Dark Blocks: real rain — thin blue-grey streaks falling fast on a slant.
+const D_RAIN_VERT = /* glsl */ `
+attribute vec4 aSeed; // fall speed, phase, -, brightness
+uniform vec3 uCam;
+uniform float uTime, uScale, uAmt;
+varying float vA;
+void main() {
+  const vec3 BOX = vec3(28.0, 20.0, 28.0);
+  vec3 p = position;
+  p.y -= uTime * aSeed.x;
+  p.x += uTime * aSeed.x * 0.09;
+  vec3 rel = mod(p - uCam + BOX * 0.5, BOX) - BOX * 0.5;
+  vec4 mv = viewMatrix * vec4(uCam + rel + vec3(0.0, 3.0, 0.0), 1.0);
+  gl_Position = projectionMatrix * mv;
+  float edge = 1.0 - smoothstep(11.0, 14.0, length(rel.xz));
+  vA = uAmt * edge * (0.45 + 0.4 * aSeed.w) * smoothstep(0.4, 1.6, -mv.z);
+  gl_PointSize = clamp(0.95 * uScale / max(0.3, -mv.z), 6.0, 90.0);
+}`;
+
+const D_RAIN_FRAG = /* glsl */ `
+precision highp float;
+varying float vA;
+void main() {
+  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  // a hard-edged streak, leaning the way the rain falls
+  float x = p.x - p.y * 0.09;
+  if (abs(x) > 0.045) discard;
+  float a = vA * (0.55 + 0.45 * (p.y * 0.5 + 0.5));
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(vec3(0.66, 0.76, 0.93) * a, a);
+}`;
+
 export class SugarRain {
   readonly points: THREE.Points;
   private uniforms: Record<string, THREE.IUniform>;
@@ -529,7 +655,8 @@ export class SugarRain {
   private time = 0;
 
   constructor() {
-    const n = 520;
+    const dark = isDark();
+    const n = dark ? 760 : 520;
     const pos = new Float32Array(n * 3);
     const seed = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
@@ -537,10 +664,10 @@ export class SugarRain {
       pos[i * 3 + 1] = Math.random() * 22;
       pos[i * 3 + 2] = Math.random() * 34;
       const spark = Math.random() < 0.22 ? 1 : 0;
-      seed[i * 4] = spark ? 5 + Math.random() * 3 : 13 + Math.random() * 6;
+      seed[i * 4] = dark ? 21 + Math.random() * 7 : spark ? 5 + Math.random() * 3 : 13 + Math.random() * 6;
       seed[i * 4 + 1] = Math.random() * 6.283;
       seed[i * 4 + 2] = spark;
-      seed[i * 4 + 3] = Math.floor(Math.random() * 4);
+      seed[i * 4 + 3] = dark ? Math.random() : Math.floor(Math.random() * 4);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
@@ -551,7 +678,7 @@ export class SugarRain {
     this.points = new THREE.Points(
       geo,
       new THREE.ShaderMaterial({
-        vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, uniforms: this.uniforms,
+        vertexShader: dark ? D_RAIN_VERT : RAIN_VERT, fragmentShader: dark ? D_RAIN_FRAG : RAIN_FRAG, uniforms: this.uniforms,
         transparent: true, depthWrite: false, fog: false, premultipliedAlpha: true,
         blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
         blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
@@ -602,9 +729,26 @@ void main() {
   gl_FragColor = vec4(mix(col, uLine, uFill * 0.6), a * uAmt);
 }`;
 
+// Dark Blocks: a crisp, thin block outline — dark line, hairline of white inside it.
+const D_CUR_FRAG = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform vec3 uLine, uGlow;
+uniform float uAmt, uFill, uPulse;
+void main() {
+  vec2 q = abs(vUv - 0.5) * 2.0;
+  float m = max(q.x, q.y);
+  float dark = step(0.94, m);
+  float light = step(0.895, m) * (1.0 - dark);
+  float a = max(dark * 0.92, light * (0.5 + uPulse * 0.25));
+  vec3 col = mix(vec3(1.0), vec3(0.04, 0.05, 0.07), dark);
+  a = max(a, uFill);
+  gl_FragColor = vec4(mix(col, uLine, uFill * (1.0 - dark)), a * uAmt);
+}`;
+
 function cursorMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    vertexShader: CUR_VERT, fragmentShader: CUR_FRAG,
+    vertexShader: CUR_VERT, fragmentShader: isDark() ? D_CUR_FRAG : CUR_FRAG,
     uniforms: {
       uLine: { value: new THREE.Vector3(1, 1, 1) },
       uGlow: { value: new THREE.Vector3(1.0, 0.44, 0.7) },
@@ -634,7 +778,7 @@ export class BlockCursor {
     const geo = new THREE.BoxGeometry(1, 1, 1);
     this.mat = cursorMaterial();
     this.box = new THREE.Mesh(geo, this.mat);
-    this.box.scale.setScalar(1.012);
+    this.box.scale.setScalar(isDark() ? 1.004 : 1.012);
     this.box.visible = false;
     this.box.renderOrder = 5;
     this.group.add(this.box);
@@ -813,9 +957,10 @@ export class BlobShadows {
     c.width = c.height = 64;
     const g = c.getContext("2d")!;
     const gr = g.createRadialGradient(32, 32, 4, 32, 32, 31);
-    gr.addColorStop(0, "rgba(90,62,122,0.55)");
-    gr.addColorStop(0.55, "rgba(90,62,122,0.3)");
-    gr.addColorStop(1, "rgba(90,62,122,0)");
+    const ink = isDark() ? "8,10,18" : "90,62,122";
+    gr.addColorStop(0, `rgba(${ink},0.55)`);
+    gr.addColorStop(0.55, `rgba(${ink},0.3)`);
+    gr.addColorStop(1, `rgba(${ink},0)`);
     g.fillStyle = gr;
     g.fillRect(0, 0, 64, 64);
     const tex = new THREE.CanvasTexture(c);
@@ -878,8 +1023,9 @@ export class Beacon {
       const gr = g.createRadialGradient(0, 0, 2, 0, 0, 62);
       gr.addColorStop(0, "rgba(255,252,224,0.95)");
       gr.addColorStop(0.3, "rgba(255,214,120,0.6)");
-      gr.addColorStop(0.65, "rgba(255,158,203,0.22)");
-      gr.addColorStop(1, "rgba(255,158,203,0)");
+      const rim = isDark() ? "255,170,60" : "255,158,203";
+      gr.addColorStop(0.65, `rgba(${rim},0.22)`);
+      gr.addColorStop(1, `rgba(${rim},0)`);
       g.fillStyle = gr;
       g.fillRect(-64, -64, 128, 128);
     });
@@ -888,7 +1034,7 @@ export class Beacon {
         g.rotate((Math.PI * 2) / 10);
         const gr = g.createLinearGradient(0, 0, 0, -62);
         gr.addColorStop(0, "rgba(255,244,190,0.75)");
-        gr.addColorStop(1, "rgba(255,200,220,0)");
+        gr.addColorStop(1, isDark() ? "rgba(255,196,90,0)" : "rgba(255,200,220,0)");
         g.fillStyle = gr;
         g.beginPath();
         g.moveTo(-2, -8);

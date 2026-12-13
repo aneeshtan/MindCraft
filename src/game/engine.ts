@@ -7,6 +7,7 @@ import { createMob, animateMob, pokeMob, cheerMob, poofAway, updateMobFx, type M
 import { createAvatar, animateAvatar, type Avatar } from "./avatar";
 import { makeMobTextures, type MobTextures } from "./textures";
 import { Sky } from "./sky";
+import { isDark } from "./theme";
 import {
   Particles, SugarRain, BlockCursor, HeldBlock, BlobShadows, Beacon, SHAPE, MODE, rgbOf, blockColor, type RGB,
 } from "./fx";
@@ -113,17 +114,17 @@ interface Rocket {
 
 // candy colours for sparkles, petals, butterflies and fireworks (raw sRGB)
 const C_WHITE = rgbOf("#ffffff");
-const C_CREAM = rgbOf("#fff8fc");
+let C_CREAM = rgbOf("#fff8fc");
 const C_LEMON = rgbOf("#fff3a6");
 const C_SUN = rgbOf("#ffc857");
-const C_PINK = rgbOf("#ff9ecb");
-const C_HOT = rgbOf("#ff6fae");
+let C_PINK = rgbOf("#ff9ecb");
+let C_HOT = rgbOf("#ff6fae");
 const C_SKY = rgbOf("#8fd3ff");
 const C_MINT = rgbOf("#9eecc4");
-const C_LAV = rgbOf("#c9b3ff");
+let C_LAV = rgbOf("#c9b3ff");
 const C_PEACH = rgbOf("#ffc6a8");
 const C_FIREFLY = rgbOf("#f4ff9a");
-const PETALS: RGB[] = [C_PINK, C_CREAM, C_LAV, C_PEACH, C_HOT];
+let PETALS: RGB[] = [C_PINK, C_CREAM, C_LAV, C_PEACH, C_HOT];
 const FLUTTER: RGB[] = [C_HOT, rgbOf("#4aa8ee"), C_SUN, rgbOf("#9b7bf0"), rgbOf("#36b884")];
 const FIREWORK: RGB[] = [C_HOT, C_SUN, rgbOf("#5cc4ff"), rgbOf("#a98bff"), rgbOf("#5fe6a8"), rgbOf("#ff8f6b"), rgbOf("#ffe45c")];
 const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
@@ -132,6 +133,26 @@ const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
 const FRESH_DAY_FRAC = 0.03;
 /** The menu backdrop always shows this time of day, whatever the saved clock says. */
 const TITLE_DAY_FRAC = 0.085;
+/** Dark Blocks menu backdrop: dusk — the sun just gone, an orange horizon and the first stars. */
+const TITLE_DAY_FRAC_DARK = 0.51;
+// Dark Blocks effect colours
+const D_DUST = rgbOf("#b3a892");
+const D_MOTE = rgbOf("#e9e4d2");
+const D_RAINDROP = rgbOf("#b9d2f5");
+const D_ZOMBIE_DUST = rgbOf("#6fbf4a");
+const D_LEAVES: RGB[] = [rgbOf("#4f9a3a"), rgbOf("#3c7d2e"), rgbOf("#7fae3c"), rgbOf("#b98a3a")];
+
+/**
+ * Swap the candy effect colours for the Dark Blocks ones. Called from the
+ * Engine constructor (never at module load: the theme is not known yet then).
+ */
+function applyDarkPalette(): void {
+  C_CREAM = D_DUST; // footstep and landing dust
+  C_PINK = rgbOf("#ffd75e"); // gold, wherever candy used pink sparkles
+  C_HOT = rgbOf("#ff4d4d"); // hearts are red
+  C_LAV = rgbOf("#bcd7ff");
+  PETALS = D_LEAVES;
+}
 
 
 const DAY_LEN_DEFAULT = 20;
@@ -203,6 +224,9 @@ export class Engine {
   private viewFrac = TITLE_DAY_FRAC;
   private rainbowT = 0;
   private rainbowAmt = 0;
+  /** Dark Blocks skin (read once in the constructor; switching themes reloads) */
+  private dark = false;
+  private titleFrac = TITLE_DAY_FRAC;
 
   // entities
   private mobs: Mob[] = [];
@@ -326,7 +350,12 @@ export class Engine {
     this.renderer.toneMapping = THREE.NoToneMapping; // keep pastels exactly as painted
     this.camera = new THREE.PerspectiveCamera(75, 1, 0.1, 520);
     this.camera.rotation.order = "YXZ";
-    this.fog = new THREE.Fog(0xffd2e6, 40, 90);
+    this.dark = isDark();
+    if (this.dark) {
+      applyDarkPalette();
+      this.titleFrac = this.viewFrac = TITLE_DAY_FRAC_DARK;
+    }
+    this.fog = new THREE.Fog(this.dark ? 0xb7dbff : 0xffd2e6, 40, 90);
     this.scene.fog = this.fog;
     this.scene.background = this.fog.color;
     this.tex = makeMobTextures();
@@ -759,9 +788,30 @@ export class Engine {
     this.cursor.pop(tx, ty, tz, 0);
   }
 
+  /** Dark Blocks: a small puff of green dust — e.g. where a zombie climbs out of the ground. */
+  spawnPuff(x: number, y: number, z: number, c: RGB = D_ZOMBIE_DUST, count = 9): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.2 + Math.random() * 0.45;
+      this.fx.emit(
+        x + Math.cos(a) * r, y + 0.1 + Math.random() * 0.5, z + Math.sin(a) * r,
+        Math.cos(a) * 0.7, 0.9 + Math.random() * 1.1, Math.sin(a) * 0.7,
+        0.55 + Math.random() * 0.4, 0.13 + Math.random() * 0.08, c, SHAPE.SQUARE, MODE.POP, 2.5, 1.5, 0, 0, 0, 0.85
+      );
+    }
+  }
+
   /** Round candy crumbs in the block's own colour. */
   private blockBits(x: number, y: number, z: number, id: number, count: number, speed: number): void {
     const c = blockColor(id, rgbOf("#c9b3ff"));
+    if (this.dark) {
+      // square pixel crumbs, in two shades of the block so they read as chips of it
+      const shade: RGB = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
+      const n = count >> 1;
+      this.fx.burst(x + 0.5, y + 0.5, z + 0.5, c, count - n, speed, SHAPE.SQUARE, 0.17);
+      this.fx.burst(x + 0.5, y + 0.5, z + 0.5, shade, n, speed, SHAPE.SQUARE, 0.14);
+      return;
+    }
     this.fx.burst(x + 0.5, y + 0.5, z + 0.5, c, count, speed, SHAPE.DOT, 0.24);
   }
 
@@ -1507,8 +1557,8 @@ export class Engine {
       if (this.rainT <= 0) {
         this.raining = false;
         this.rainNext = 120 + Math.random() * 120;
-        // every shower leaves a rainbow behind
-        this.rainbowT = 55;
+        // every shower leaves a rainbow behind (Dark Blocks: only now and then)
+        if (!this.dark || Math.random() < 0.35) this.rainbowT = 55;
       }
     }
     if (this.raining) {
@@ -1520,6 +1570,14 @@ export class Engine {
         const z = this.pos.z + (Math.random() - 0.5) * 18;
         const y = this.groundBelow(x, this.pos.y + 6, z, 12);
         if (y === null) continue;
+        if (this.dark) {
+          // a tiny square splash where a drop lands
+          this.fx.emit(
+            x, y + 0.06, z, (Math.random() - 0.5) * 0.9, 1.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.9,
+            0.28, 0.07, D_RAINDROP, SHAPE.SQUARE, MODE.POP, 9, 0, 0, 0, 0, 0.8
+          );
+          continue;
+        }
         this.fx.emit(
           x, y + 0.08, z, (Math.random() - 0.5) * 0.8, 1.2 + Math.random(), (Math.random() - 0.5) * 0.8,
           0.4, 0.14, Math.random() < 0.5 ? C_WHITE : pick(PETALS), SHAPE.SPARKLE, MODE.POP, 6, 0, 0.3
@@ -1553,6 +1611,32 @@ export class Engine {
     const fl = Math.hypot(me[8], me[10]) || 1;
     const ax = this.camera.position.x - (me[8] / fl) * 8;
     const az = this.camera.position.z - (me[10] / fl) * 8;
+    if (this.dark) {
+      // Dark Blocks: a few dust motes and the odd falling leaf by day, fireflies by night
+      this.ambT += dt * q * (2.2 * dayT * (this.raining ? 0 : 1) + 7 * nightT * (this.raining ? 0.3 : 1));
+      while (this.ambT >= 1) {
+        this.ambT -= 1;
+        const x = ax + (Math.random() - 0.5) * 24;
+        const z = az + (Math.random() - 0.5) * 24;
+        if (Math.random() < nightT) {
+          fx.emit(
+            x, py + 0.3 + Math.random() * 3.2, z, (Math.random() - 0.5) * 0.5, 0.1, (Math.random() - 0.5) * 0.5,
+            3.5 + Math.random() * 3, 0.17 + Math.random() * 0.08, C_FIREFLY, SHAPE.GLOW, MODE.FLOAT, 0, 0.4, 0.75, 0.7
+          );
+        } else if (Math.random() < 0.7) {
+          fx.emit(
+            x, py + 0.4 + Math.random() * 5, z, 0.2, -0.03, 0.08, 5 + Math.random() * 3, 0.045 + Math.random() * 0.03,
+            D_MOTE, SHAPE.SQUARE, MODE.FLOAT, 0, 0.3, 0, 0, 0, 0.55
+          );
+        } else {
+          fx.emit(
+            x, py + 3 + Math.random() * 5, z, 0.5, -0.4, 0.2, 6 + Math.random() * 3, 0.16 + Math.random() * 0.08,
+            pick(D_LEAVES), SHAPE.LEAF, MODE.FLOAT, 0.12, 0.25, 0, 0, (Math.random() - 0.5) * 3, 0.95
+          );
+        }
+      }
+      return;
+    }
     this.ambT += dt * q * (11 * dayT + 10 * nightT);
     while (this.ambT >= 1) {
       this.ambT -= 1;
@@ -1798,7 +1882,7 @@ export class Engine {
         this.day++;
         this.cb.onNewDay(this.day);
         // some mornings simply start with a rainbow
-        if (!this.raining && Math.random() < 0.4) this.rainbowT = 85;
+        if (!this.dark && !this.raining && Math.random() < 0.4) this.rainbowT = 85;
       }
       if (this.prevElev > 0.06 && elev <= 0.06) {
         this.cb.onSunset();
@@ -2018,10 +2102,10 @@ export class Engine {
     // ---- sky & light ----
     // The sky is drawn at viewFrac, which glides toward the real clock (or the
     // menu's fixed morning) so pressing Start is a quick, pretty time-lapse.
-    const targetFrac = titleMode ? TITLE_DAY_FRAC : this.dayFrac;
+    const targetFrac = titleMode ? this.titleFrac : this.dayFrac;
     const dFrac = ((targetFrac - this.viewFrac + 1.5) % 1) - 0.5;
     this.viewFrac = Math.abs(dFrac) < 0.0015 ? targetFrac : (this.viewFrac + dFrac * Math.min(1, dt * 3.5) + 1) % 1;
-    const rbTarget = titleMode ? 0.85 : this.rainbowT > 0 ? 1 : 0;
+    const rbTarget = titleMode ? (this.dark ? 0 : 0.85) : this.rainbowT > 0 ? 1 : 0;
     if (this.rainbowT > 0 && this.playing && !this.paused) this.rainbowT -= dt;
     this.rainbowAmt += (rbTarget - this.rainbowAmt) * Math.min(1, dt * 0.45);
     const bufH = this.renderer.domElement.height;
