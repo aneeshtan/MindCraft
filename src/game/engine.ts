@@ -579,7 +579,8 @@ export class Engine {
         m.vel.add(look.multiplyScalar(4)).setY(3);
         sfx.hitMob();
         pokeMob(m.group);
-        this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, m.kind === "zombie" ? "#b9f2d6" : "#ffd3ea", 8, 2.6);
+        const blocky = m.group.userData.blocky === true; // Dark Blocks creature
+        this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, m.kind === "zombie" ? (blocky ? "#5faa4e" : "#b9f2d6") : blocky ? "#d6d2c8" : "#ffd3ea", 8, 2.6);
         if (m.hp <= 0) this.killMob(m, true);
         return true;
       }
@@ -1188,9 +1189,12 @@ export class Engine {
 
   private killMob(m: Mob, byPlayer: boolean): void {
     const p = m.group.position;
-    this.burst(p.x, p.y + m.h * 0.5, p.z, m.kind === "zombie" ? "#b9f2d6" : "#ffd3ea", 12, 3.4);
-    this.burst(p.x, p.y + m.h * 0.7, p.z, "#ffffff", 8, 2.2);
-    poofAway(m.group, this.scene); // pops, shrinks into pastel puffs, then leaves the scene
+    if (m.group.userData.blocky !== true) {
+      this.burst(p.x, p.y + m.h * 0.5, p.z, m.kind === "zombie" ? "#b9f2d6" : "#ffd3ea", 12, 3.4);
+      this.burst(p.x, p.y + m.h * 0.7, p.z, "#ffffff", 8, 2.2);
+    }
+    // candy: pops and shrinks into pastel puffs; Dark Blocks: crumbles into square dust
+    poofAway(m.group, this.scene);
     this.mobs = this.mobs.filter((x) => x !== m);
     if (m.kind === "zombie") {
       sfx.zombieDie();
@@ -1234,7 +1238,7 @@ export class Engine {
       // daytime burning for zombies (they poof away, no scary bits)
       if (m.kind === "zombie" && dayT > 0.65) {
         m.burnT += dt;
-        if (Math.random() < dt * 14) this.burst(p.x, p.y + m.h * 0.8, p.z, "#fff3a6", 2, 1.6);
+        if (Math.random() < dt * 14) this.burst(p.x, p.y + m.h * 0.8, p.z, m.group.userData.blocky === true ? "#9aa09a" : "#fff3a6", 2, 1.6);
         if (m.burnT > 2.2) {
           this.killMob(m, false);
           continue;
@@ -1252,6 +1256,15 @@ export class Engine {
           if (distP < 22) sfx.groan();
         }
         const chase = distP < 18;
+        // Dark Blocks zombies groan and lurch the moment they notice you (purely cosmetic)
+        const zud = m.group.userData as { blocky?: boolean; chasing?: boolean };
+        if (zud.blocky) {
+          if (chase && !zud.chasing) {
+            sfx.groan();
+            m.groanT = 5 + Math.random() * 6;
+          }
+          zud.chasing = chase;
+        }
         const speed = friendly ? 1.5 : 2.3;
         if (chase) {
           const d = new THREE.Vector3(this.pos.x - p.x, 0, this.pos.z - p.z).normalize();
