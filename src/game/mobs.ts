@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { MobTextures } from "./textures";
+import { isDark } from "./theme";
+import { createBlockyMob, DUST } from "./mobsBlocky";
 
 export type MobKind = "zombie" | "sheep" | "pig" | "chicken" | "cow" | "horse" | "bunny" | "trader";
 
@@ -256,6 +258,8 @@ function finish(g: THREE.Group, root: THREE.Group, kind: MobKind, h: number, rad
 
 // Soft, chubby, original plush-toy creatures.
 export function createMob(kind: MobKind, tex: MobTextures): THREE.Group {
+  // Dark Blocks: box-built pixel-art creatures instead (same hitboxes and parts)
+  if (isDark()) return createBlockyMob(kind);
   const g = new THREE.Group();
   const root = new THREE.Group();
   const parts: MobParts = {};
@@ -759,6 +763,8 @@ interface MobAnim {
   flick: number; flickT: number;
   happy: number; fxT: number;
   wave: number;
+  /** blocky rigs only: red hurt flash, zombie groan-lurch, was-chasing latch */
+  hurt: number; lurch: number; chasing: boolean;
 }
 
 interface Gait { cadence: number; nominal: number; bob: number; waddle: number; leg: number }
@@ -789,7 +795,9 @@ function animOf(g: THREE.Object3D, dir: number): MobAnim {
       blinkT: 0.5 + Math.random() * 3, blink: 0, lookY: 0, lookP: 0,
       tilt: 0, tiltT: 2 + Math.random() * 5, tiltTo: 0,
       flick: 0, flickT: 1 + Math.random() * 4, happy: 0, fxT: 1.5 + Math.random() * 2, wave: 0,
+      hurt: 0, lurch: 0, chasing: false,
     };
+    if (g.userData.blocky) a.sq = -0.12; // blocks pop in with less wobble
     g.userData.anim = a;
   }
   return a;
@@ -811,7 +819,11 @@ export function animateMob(
   g: THREE.Group, dt: number, moving: boolean, dir: number,
   px: number, py: number, pz: number, opts?: { riding?: boolean; pet?: boolean }
 ): void {
-  const ud = g.userData as { kind: MobKind; h: number; parts: MobParts };
+  const ud = g.userData as { kind: MobKind; h: number; parts: MobParts; blocky?: boolean };
+  if (ud.blocky) {
+    animateBlocky(g, dt, moving, dir, px, py, pz, opts);
+    return;
+  }
   const kind = ud.kind;
   const P = ud.parts;
   if (!P.root) return;
@@ -991,9 +1003,206 @@ export function animateMob(
   }
 }
 
+/**
+ * The same job for the Dark Blocks rigs: stiff limbs swinging from their
+ * pivots, a shambling zombie, head turns, hops, a red hurt flash. No squishy
+ * breathing — blocks stay blocks.
+ */
+function animateBlocky(
+  g: THREE.Group, dt: number, moving: boolean, dir: number,
+  px: number, py: number, pz: number, opts?: { riding?: boolean; pet?: boolean }
+): void {
+  const ud = g.userData as { kind: MobKind; h: number; parts: MobParts; mat?: THREE.MeshLambertMaterial; chasing?: boolean };
+  const kind = ud.kind;
+  const P = ud.parts;
+  if (!P.root) return;
+  const a = animOf(g, dir);
+  dt = Math.min(dt, 0.05);
+  a.t += dt;
+  const t = a.t;
+  const gait = GAIT[kind];
+  const p = g.position;
+  const zombie = kind === "zombie";
+
+  const dx = p.x - a.lx, dz = p.z - a.lz;
+  let hs = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
+  let vy = dt > 0 ? (p.y - a.ly) / dt : 0;
+  if (hs > 14 || Math.abs(vy) > 30) { hs = 0; vy = 0; } // teleported
+  a.lx = p.x; a.ly = p.y; a.lz = p.z;
+  const going = (moving && kind !== "bunny") || hs > 0.25;
+  a.walk += ((going ? 1 : 0) - a.walk) * Math.min(1, dt * 8);
+  const pace = Math.min(2.1, Math.max(0.75, hs / gait.nominal));
+  a.phase += dt * gait.cadence * pace * (0.25 + 0.75 * a.walk);
+  const w = a.walk;
+  const sw = Math.sin(a.phase);
+
+  const ddx = px - p.x, ddz = pz - p.z;
+  const dist = Math.hypot(ddx, ddz);
+  const toPlayer = Math.atan2(ddx, ddz);
+
+  let want = dir;
+  if (kind === "trader") {
+    if (hs > 0.2) want = Math.atan2(dx, dz);
+    else if (dist < 6) want = toPlayer;
+    else want = a.yaw;
+  }
+  if (opts?.riding) a.yaw = dir;
+  else a.yaw += wrapPi(want - a.yaw) * Math.min(1, dt * 9);
+  g.rotation.y = a.yaw;
+
+  // a stiffer version of the squash spring: knocks, hops and landings
+  const airborne = Math.abs(vy) > 0.8;
+  if (a.air && !airborne) a.sqV += 1.6;
+  a.air = airborne;
+  a.sqV += (-a.sq * 230 - a.sqV * 17) * dt;
+  a.sq += a.sqV * dt;
+  a.sq = Math.max(-0.3, Math.min(0.3, a.sq));
+
+  let happyY = 0;
+  if (a.happy > 0) {
+    a.happy = Math.max(0, a.happy - dt);
+    const k = 1 - a.happy / 0.9;
+    happyY = Math.abs(Math.sin(k * Math.PI * 2)) * 0.22 * (1 - k * 0.5);
+  }
+
+  // hurt: flash red and rock back
+  if (a.hurt > 0) a.hurt = Math.max(0, a.hurt - dt);
+  const hurtK = a.hurt / 0.28;
+  if (ud.mat) ud.mat.emissive.setRGB(0.85 * hurtK, 0.1 * hurtK, 0.08 * hurtK);
+
+  // zombie: "uuurgh!" — rear back, then lunge when it first spots the player
+  if (zombie) {
+    const chasing = ud.chasing === true;
+    if (chasing && !a.chasing) a.lurch = 0.75;
+    a.chasing = chasing;
+  }
+  let rear = 0, lunge = 0;
+  if (a.lurch > 0) {
+    a.lurch = Math.max(0, a.lurch - dt);
+    const k = 1 - a.lurch / 0.75;
+    rear = k < 0.3 ? Math.sin((k / 0.3) * Math.PI * 0.5) : Math.max(0, 1 - (k - 0.3) / 0.2);
+    lunge = k > 0.3 ? Math.sin(((k - 0.3) / 0.7) * Math.PI) : 0;
+  }
+
+  const root = P.root;
+  root.position.y = Math.abs(sw) * gait.bob * w * 0.8 + happyY + lunge * 0.1;
+  if (zombie) {
+    // shamble: rolls from foot to foot, leaning into it
+    root.rotation.z = sw * 0.075 * w + Math.sin(t * 1.1) * 0.03;
+    root.rotation.x = 0.07 + w * 0.05 + Math.sin(t * 0.9) * 0.02 - rear * 0.2 + lunge * 0.26 - hurtK * 0.22;
+  } else {
+    root.rotation.z = sw * gait.waddle * w * (P.legBL ? 0.4 : 0.8);
+    root.rotation.x = -hurtK * 0.16;
+  }
+  root.scale.set(1 + a.sq * 0.4, 1 - a.sq * 0.7, 1 + a.sq * 0.4);
+
+  // --- legs / arms ---
+  const amp = (gait.leg + 0.12) * w;
+  if (P.legBL || P.legBR) {
+    setRot(P.legL, sw * amp, 0, 0);
+    setRot(P.legR, -sw * amp, 0, 0);
+    setRot(P.legBL, -sw * amp, 0, 0);
+    setRot(P.legBR, sw * amp, 0, 0);
+  } else if (kind === "bunny") {
+    const kick = airborne ? 0.9 : 0;
+    setRot(P.legL, kick, 0, 0);
+    setRot(P.legR, kick, 0, 0);
+  } else if (zombie) {
+    // one good leg, one that drags
+    setRot(P.legL, sw * 0.62 * w, 0, 0);
+    setRot(P.legR, -sw * 0.34 * w - 0.08 * w, 0, 0.05 * w);
+  } else {
+    setRot(P.legL, sw * amp, 0, 0);
+    setRot(P.legR, -sw * amp, 0, 0);
+  }
+
+  const near = dist < 7 && Math.abs(py - p.y) < 5;
+  if (zombie) {
+    const reach = -rear * 0.75 + lunge * 0.3;
+    setRot(P.armL, Math.sin(t * 1.7) * 0.09 + sw * 0.13 * w + reach, 0, Math.sin(t * 1.3) * 0.05 - rear * 0.2);
+    setRot(P.armR, Math.sin(t * 1.7 + 1.4) * 0.11 - sw * 0.13 * w + reach * 0.8, 0, Math.sin(t * 1.3 + 2) * 0.05 + rear * 0.2);
+  } else if (kind === "chicken") {
+    const flap = (w > 0.3 || airborne ? Math.abs(Math.sin(a.phase * 1.5)) * 0.9 : 0) + Math.max(0, Math.sin(t * 0.7) - 0.93) * 9 * Math.abs(Math.sin(t * 22));
+    setRot(P.armL, 0, 0, flap);
+    setRot(P.armR, 0, 0, -flap);
+  } else if (kind === "trader") {
+    a.wave += ((near && dist < 5.5 ? 1 : 0) - a.wave) * Math.min(1, dt * 5);
+    setRot(P.armL, -sw * amp * 0.8 - a.wave * 2.5, 0, a.wave * (0.3 + Math.sin(t * 9) * 0.28));
+    setRot(P.armR, sw * amp * 0.8 + Math.sin(t * 2.2) * 0.04, 0, 0);
+  }
+
+  // --- head ---
+  const rel = wrapPi(toPlayer - a.yaw);
+  const canLook = near && Math.abs(rel) < 2.0 && !opts?.riding;
+  const maxTurn = kind === "horse" || kind === "cow" ? 0.6 : 0.9;
+  const lookY = canLook ? Math.max(-maxTurn, Math.min(maxTurn, rel)) : 0;
+  const lookP = canLook ? Math.max(-0.45, Math.min(0.3, -Math.atan2(py + 1.5 - (p.y + ud.h * 0.75), Math.max(1.2, dist)) * 0.8)) : 0;
+  const hk = Math.min(1, dt * 6);
+  a.lookY += (lookY - a.lookY) * hk;
+  a.lookP += (lookP - a.lookP) * hk;
+  a.tiltT -= dt;
+  if (a.tiltT <= 0) {
+    a.tiltT = 2.5 + Math.random() * 5;
+    a.tiltTo = near && Math.random() < 0.6 ? (Math.random() < 0.5 ? -1 : 1) * (0.14 + Math.random() * 0.1) : 0;
+  }
+  a.tilt += (a.tiltTo - a.tilt) * Math.min(1, dt * 5);
+  if (zombie) {
+    // head lolls to one side, snaps back for the groan
+    setRot(P.head, Math.sin(t * 0.8) * 0.07 + a.lookP * 0.5 - rear * 0.5 + lunge * 0.3 - hurtK * 0.3, a.lookY * 0.6, Math.sin(t * 0.63) * 0.13 + sw * 0.06 * w);
+  } else {
+    const peck = kind === "chicken" && w > 0.3 ? Math.sin(a.phase * 2) * 0.18 : 0;
+    // grazing animals dip their heads now and then when left alone
+    const graze = (kind === "sheep" || kind === "cow" || kind === "horse") && !near && w < 0.2 ? Math.max(0, Math.sin(t * 0.35 + a.tiltT)) * 0.35 : 0;
+    setRot(P.head, a.lookP + Math.sin(a.phase * 2) * 0.04 * w + peck + graze - (a.happy > 0 ? 0.25 : 0) - hurtK * 0.25, a.lookY, a.tilt);
+  }
+
+  // --- blink (only rigs with separate eyes: the zombie's glowing ones) ---
+  a.blinkT -= dt;
+  if (a.blinkT <= 0) {
+    a.blink = 0.14;
+    a.blinkT = 2 + Math.random() * 4;
+  }
+  let open = 1;
+  if (a.blink > 0) {
+    a.blink -= dt;
+    open = 0.12;
+  }
+  if (P.eyes) for (const e of P.eyes) e.scale.y += (open - e.scale.y) * Math.min(1, dt * 30);
+
+  // --- ears & tail ---
+  a.flickT -= dt;
+  if (a.flickT <= 0) {
+    a.flickT = 1.5 + Math.random() * 4.5;
+    a.flick = 1;
+  }
+  a.flick = Math.max(0, a.flick - dt * 2.6);
+  const fl = Math.sin(a.flick * Math.PI * 3) * a.flick;
+  if (kind === "bunny") {
+    const lag = Math.max(-0.5, Math.min(0.7, vy * 0.09));
+    setRot(P.earL, lag + fl * 0.25, 0, -fl * 0.12);
+    setRot(P.earR, lag + Math.sin(t * 2.3 + 1) * 0.04, 0, a.happy > 0 ? fl * 0.3 : 0);
+    setRot(P.tail, 0, Math.sin(t * (a.happy > 0 ? 26 : 9)) * (a.happy > 0 ? 0.5 : near ? 0.2 : 0.05), 0);
+  } else {
+    setRot(P.earL, fl * 0.3, 0, -fl * 0.3);
+    setRot(P.earR, -fl * 0.2, 0, fl * 0.3);
+    if (kind === "horse") setRot(P.tail, Math.sin(t * 2.4) * 0.06 + w * 0.25, 0, Math.sin(t * 1.9) * 0.16 + sw * 0.14 * w);
+    else if (kind === "cow") setRot(P.tail, w * 0.2, 0, Math.sin(t * 2.2) * 0.3);
+    else setRot(P.tail, 0, Math.sin(t * (near ? 13 : 7)) * (near ? 0.45 : 0.2), 0);
+  }
+
+  if (opts?.pet) {
+    a.fxT -= dt;
+    if (a.fxT <= 0) {
+      a.fxT = 5 + Math.random() * 4;
+      if (dist < 3.2 && !airborne) cheerMob(g);
+    }
+  }
+}
+
 /** Squash-and-stretch wobble for a mob that has just been bopped. */
 export function pokeMob(g: THREE.Group): void {
   const a = animOf(g, g.rotation.y);
+  a.hurt = 0.28;
   a.sqV += 4.2;
   a.blink = 0.3;
   a.flick = 1;
@@ -1008,7 +1217,7 @@ export function cheerMob(g: THREE.Group): void {
   const h = (g.userData as { h?: number }).h ?? 1;
   if (!g.parent) return;
   for (let i = 0; i < 3; i++) {
-    emitFx(g.parent, "heart", g.position.x + (Math.random() - 0.5) * 0.5, g.position.y + h * 0.75 + Math.random() * 0.25, g.position.z + (Math.random() - 0.5) * 0.5, 0.22 + Math.random() * 0.1, i * 0.14);
+    emitFx(g.parent, g.userData.blocky ? "pxheart" : "heart", g.position.x + (Math.random() - 0.5) * 0.5, g.position.y + h * 0.75 + Math.random() * 0.25, g.position.z + (Math.random() - 0.5) * 0.5, 0.22 + Math.random() * 0.1, i * 0.14);
   }
 }
 
@@ -1016,11 +1225,11 @@ export function cheerMob(g: THREE.Group): void {
 // Tiny sprite effects: hearts, sleepy z's, poof clouds and stars
 // ---------------------------------------------------------------------------
 
-export type FxKind = "heart" | "z" | "puff" | "star";
+export type FxKind = "heart" | "z" | "puff" | "star" | "dust" | "pxheart";
 
 interface Fx {
   obj: THREE.Object3D;
-  kind: FxKind | "shrink";
+  kind: FxKind | "shrink" | "crumble";
   age: number;
   life: number;
   size: number;
@@ -1033,6 +1242,41 @@ function fxTexture(kind: FxKind, tint = "#ffffff"): THREE.CanvasTexture {
   const key = `${kind}|${tint}`;
   let tex = fxTex.get(key);
   if (tex) return tex;
+  if (kind === "dust" || kind === "pxheart") {
+    // Dark Blocks: chunky pixel sprites, never smoothed
+    const c = document.createElement("canvas");
+    const g = c.getContext("2d")!;
+    if (kind === "dust") {
+      c.width = c.height = 4;
+      g.fillStyle = tint;
+      g.fillRect(0, 0, 4, 4);
+      g.fillStyle = "rgba(255,255,255,0.28)";
+      g.fillRect(0, 0, 3, 1);
+      g.fillRect(0, 1, 1, 2);
+      g.fillStyle = "rgba(0,0,0,0.3)";
+      g.fillRect(1, 3, 3, 1);
+      g.fillRect(3, 1, 1, 2);
+    } else {
+      c.width = 7;
+      c.height = 7;
+      const rows = [".XX.XX.", "XXXXXXX", "XXXXXXX", ".XXXXX.", "..XXX..", "...X..."];
+      g.fillStyle = "#e8342c";
+      rows.forEach((row, y) => { for (let x = 0; x < 7; x++) if (row[x] === "X") g.fillRect(x, y, 1, 1); });
+      g.fillStyle = "#ff8a80";
+      g.fillRect(1, 1, 1, 1);
+      g.fillStyle = "#a81f1a";
+      g.fillRect(5, 2, 1, 1);
+      g.fillRect(4, 3, 1, 1);
+      g.fillRect(3, 4, 1, 1);
+    }
+    tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    tex.generateMipmaps = false;
+    fxTex.set(key, tex);
+    return tex;
+  }
   const c = document.createElement("canvas");
   c.width = c.height = 128;
   const g = c.getContext("2d")!;
@@ -1124,7 +1368,7 @@ const PUFF_TINTS = ["#ffffff", "#ffd3ea", "#d6f8e6", "#e2d6ff", "#cfeaff"];
 export function emitFx(scene: THREE.Object3D, kind: FxKind, x: number, y: number, z: number, size = 0.25, delay = 0, tint?: string): void {
   const list = fxList(scene);
   if (list.length > 90) return;
-  const mat = new THREE.SpriteMaterial({ map: fxTexture(kind, kind === "puff" ? tint ?? "#ffffff" : "#ffffff"), transparent: true, depthWrite: false, opacity: 0 });
+  const mat = new THREE.SpriteMaterial({ map: fxTexture(kind, kind === "puff" || kind === "dust" ? tint ?? "#ffffff" : "#ffffff"), transparent: true, depthWrite: false, opacity: 0 });
   const s = new THREE.Sprite(mat);
   s.position.set(x, y, z);
   s.scale.setScalar(0.001);
@@ -1132,7 +1376,8 @@ export function emitFx(scene: THREE.Object3D, kind: FxKind, x: number, y: number
   scene.add(s);
   const r = Math.random;
   const f: Fx = { obj: s, kind, age: -delay, life: 1.3, size, vx: 0, vy: 0.6, vz: 0, seed: r() * 10 };
-  if (kind === "heart") { f.life = 1.5; f.vy = 0.75 + r() * 0.3; }
+  if (kind === "heart" || kind === "pxheart") { f.life = 1.5; f.vy = 0.75 + r() * 0.3; }
+  else if (kind === "dust") { f.life = 0.55 + r() * 0.45; f.vy = 1.2 + r() * 2.4; }
   else if (kind === "z") { f.life = 2.1; f.vy = 0.42; f.vx = (r() - 0.5) * 0.2; f.vz = (r() - 0.5) * 0.2; }
   else if (kind === "puff") { f.life = 0.65 + r() * 0.25; f.vy = 0.5 + r() * 0.6; }
   else { f.life = 0.8 + r() * 0.3; f.vy = 1.6 + r() * 1.2; }
@@ -1150,6 +1395,30 @@ export function poofAway(g: THREE.Group, scene: THREE.Object3D): void {
   const h = ud.h ?? 1;
   const rad = (ud.radius ?? 0.4) + 0.15;
   const p = g.position;
+  if (g.userData.blocky) {
+    // Dark Blocks: the creature crumbles into a burst of square dust
+    const cols = DUST[(g.userData as { kind: MobKind }).kind] ?? DUST.sheep;
+    const list = fxList(scene);
+    const nd = 16;
+    for (let i = 0; i < nd; i++) {
+      const a = (i / nd) * Math.PI * 2 + Math.random() * 0.6;
+      const rr = rad * (0.2 + Math.random() * 0.8);
+      const before = list.length;
+      emitFx(scene, "dust", p.x + Math.cos(a) * rr, p.y + h * (0.15 + Math.random() * 0.75), p.z + Math.sin(a) * rr, 0.1 + Math.random() * 0.12, Math.random() * 0.1, cols[i % cols.length]);
+      if (list.length > before) {
+        const f = list[list.length - 1];
+        const sp = 0.8 + Math.random() * 1.6;
+        f.vx = Math.cos(a) * sp;
+        f.vz = Math.sin(a) * sp;
+      }
+    }
+    list.push({ obj: g, kind: "crumble", age: 0, life: 0.2, size: 1, vx: 0, vy: 0, vz: 0, seed: 0 });
+    setTimeout(() => {
+      g.removeFromParent();
+      (g.userData as { mat?: THREE.Material }).mat?.dispose();
+    }, 900);
+    return;
+  }
   const n = 7;
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
@@ -1190,6 +1459,16 @@ export function updateMobFx(scene: THREE.Object3D, dt: number): void {
       }
       continue;
     }
+    if (f.kind === "crumble") {
+      // no twirl for blocks: a quick flash-pop, then flat to the ground
+      const s = 1 + Math.sin(Math.min(1, k * 2) * Math.PI) * 0.1;
+      o.scale.set(s, Math.max(0.001, (1 - k) ** 2), s);
+      if (k >= 1) {
+        o.removeFromParent();
+        list.splice(i, 1);
+      }
+      continue;
+    }
     const mat = (o as THREE.Sprite).material;
     o.position.x += f.vx * dt;
     o.position.y += f.vy * dt;
@@ -1201,6 +1480,15 @@ export function updateMobFx(scene: THREE.Object3D, dt: number): void {
     if (f.kind === "heart") {
       o.position.x += Math.sin(f.age * 5 + f.seed) * 0.25 * dt;
       mat.rotation = Math.sin(f.age * 4 + f.seed) * 0.25;
+    } else if (f.kind === "pxheart") {
+      o.position.x += Math.sin(f.age * 5 + f.seed) * 0.2 * dt;
+    } else if (f.kind === "dust") {
+      // little squares that fly out, fall and shrink
+      f.vy -= 7.5 * dt;
+      f.vx *= 1 - dt * 2;
+      f.vz *= 1 - dt * 2;
+      size = f.size * (1 - k * 0.55);
+      alpha = k > 0.8 ? 1 - (k - 0.8) / 0.2 : 1;
     } else if (f.kind === "z") {
       size *= 0.6 + k * 0.9;
       mat.rotation = -0.2 + Math.sin(f.age * 2 + f.seed) * 0.15;
