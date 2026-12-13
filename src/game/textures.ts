@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { TILE, tileFor, simpleTile, B, CROSS } from "./blocks";
+import { isDark } from "./theme";
+import { DARK_PX, paintDarkTile, darkTileWraps } from "./texturesDark";
 
 // ---------- procedural soft-painted tiles (all original art) ----------
 // Every tile is painted in software into a float buffer from smooth shapes
@@ -913,6 +915,28 @@ function chest(t: Tile, face: "front" | "side" | "top"): void {
 }
 
 // ---------- tile cache ----------
+/** A Dark Blocks tile: 16x16 pixel art scaled up by a whole number, so every pixel stays a hard square. */
+function darkTileFloats(t: number): Float32Array {
+  const art = paintDarkTile(t);
+  const k = TILE_PX / DARK_PX;
+  const out = new Float32Array(TILE_PX * TILE_PX * 4);
+  for (let y = 0; y < TILE_PX; y++)
+    for (let x = 0; x < TILE_PX; x++) {
+      const s = (((y / k) | 0) * DARK_PX + ((x / k) | 0)) * 4;
+      const d = (y * TILE_PX + x) * 4;
+      out[d] = art[s] / 255;
+      out[d + 1] = art[s + 1] / 255;
+      out[d + 2] = art[s + 2] / 255;
+      out[d + 3] = art[s + 3] / 255;
+    }
+  return out;
+}
+
+/** does this tile repeat seamlessly (so its atlas padding wraps)? */
+function tileWraps(t: number): boolean {
+  return isDark() ? darkTileWraps(t) : !!P[t].wrap;
+}
+
 const tileBytesCache: Record<number, Uint8ClampedArray> = {};
 
 /** RGBA bytes of a tile (row 0 = top). Transparent pixels carry their neighbours' colour so
@@ -920,12 +944,17 @@ const tileBytesCache: Record<number, Uint8ClampedArray> = {};
 export function getTileBytes(t: number): Uint8ClampedArray {
   const hit = tileBytesCache[t];
   if (hit) return hit;
-  const def = P[t] ?? P[TILE.STONE];
-  const tile = new Tile();
-  def.paint(tile, makeRnd(t * 977 + 13));
-  tile.puff(def.puff ?? 0);
   const n = TILE_PX;
-  const src = tile.d;
+  let src: Float32Array;
+  if (isDark()) {
+    src = darkTileFloats(t);
+  } else {
+    const def = P[t] ?? P[TILE.STONE];
+    const tile = new Tile();
+    def.paint(tile, makeRnd(t * 977 + 13));
+    tile.puff(def.puff ?? 0);
+    src = tile.d;
+  }
   const out = new Uint8ClampedArray(n * n * 4);
   // bleed colour outward into fully transparent pixels
   let open = 0;
@@ -1009,7 +1038,7 @@ function buildAtlasMips(): Mip[] {
   for (const key of Object.keys(P)) {
     const t = Number(key);
     const src = getTileBytes(t);
-    const wrap = !!P[t].wrap;
+    const wrap = tileWraps(t);
     const ox = (t % ATLAS_COLS) * CELL;
     const oy = Math.floor(t / ATLAS_COLS) * CELL;
     for (let cy = 0; cy < CELL; cy++) {
@@ -1068,7 +1097,8 @@ export function createAtlasTexture(): THREE.DataTexture {
   const tex = new THREE.DataTexture(atlasMips[0].data, ATLAS_W, ATLAS_H, THREE.RGBAFormat, THREE.UnsignedByteType);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   tex.mipmaps = atlasMips as any;
-  tex.magFilter = THREE.LinearFilter;
+  // Dark Blocks: hard pixels up close; the padded mips still keep distance calm and seam-free
+  tex.magFilter = isDark() ? THREE.NearestFilter : THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = false;
   tex.anisotropy = 4;
@@ -1108,6 +1138,7 @@ const FLAT_ICON = new Set<number>([...CROSS, B.SEED, B.WHEAT, B.BREAD, B.APPLE, 
 
 export function getBlockIcon(id: number): string {
   if (iconCache[id]) return iconCache[id];
+  if (isDark()) return (iconCache[id] = darkBlockIcon(id));
   const S = 144; // drawn at 3x the 48px the UI shows, then smoothly scaled down
   const c = document.createElement("canvas");
   c.width = S;
@@ -1217,6 +1248,81 @@ export function getBlockIcon(id: number): string {
   const url = c.toDataURL();
   iconCache[id] = url;
   return url;
+}
+
+/**
+ * Dark Blocks icon: a hard-edged isometric cube with the classic three shades
+ * (bright top, mid right, dark left), or the flat pixel picture for items.
+ * Drawn large with every art pixel many screen pixels wide (cubes are sampled
+ * nearest-neighbour), so the browser only ever scales it down and it stays sharp.
+ */
+function darkBlockIcon(id: number): string {
+  const S = 200;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const g = c.getContext("2d")!;
+  if (FLAT_ICON.has(id)) {
+    const k = 11; // 16 art pixels x 11 = 176
+    const o = (S - DARK_PX * k) / 2;
+    g.imageSmoothingEnabled = false;
+    g.shadowColor = "rgba(0,0,0,0.45)";
+    g.shadowBlur = 0;
+    g.shadowOffsetX = 6;
+    g.shadowOffsetY = 6;
+    g.drawImage(getTileCanvas(tileOfFace(id, 0)), o - 3, o - 3, DARK_PX * k, DARK_PX * k);
+  } else {
+    const img = g.createImageData(S, S);
+    const out = img.data;
+    const cx = S / 2;
+    // whole-number steps: an art pixel is 6 wide on every face and climbs 3 on the slants
+    const hw = 96;
+    const qh = 48;
+    const sideH = 96;
+    const top = (S - 2 * qh - sideH) / 2;
+    const T = TILE_PX;
+    const faces: [Uint8ClampedArray, number][] = [
+      [getTileBytes(tileOfFace(id, 3)), 1],
+      [getTileBytes(tileOfFace(id, 0)), 0.58],
+      [getTileBytes(tileOfFace(id, 5)), 0.8],
+    ];
+    const A = DARK_PX;
+    const k = T / A;
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const dx = (x + 0.5 - cx) / hw;
+        const dy = y + 0.5 - top;
+        let f = -1;
+        let u = 0;
+        let v = 0;
+        // top rhombus
+        u = (dx + dy / qh) / 2;
+        v = (dy / qh - dx) / 2;
+        if (u >= 0 && u < 1 && v >= 0 && v < 1) f = 0;
+        else if (dx >= -1 && dx < 0) {
+          // left face
+          u = dx + 1;
+          v = (dy - qh - u * qh) / sideH;
+          if (v >= 0 && v < 1) f = 1;
+        } else if (dx >= 0 && dx < 1) {
+          // right face
+          u = dx;
+          v = (dy - 2 * qh + u * qh) / sideH;
+          if (v >= 0 && v < 1) f = 2;
+        }
+        if (f < 0) continue;
+        const src = faces[f][0];
+        const sh = faces[f][1];
+        const s = (((v * A) | 0) * k * T + ((u * A) | 0) * k) * 4;
+        const d = (y * S + x) * 4;
+        out[d] = src[s] * sh;
+        out[d + 1] = src[s + 1] * sh;
+        out[d + 2] = src[s + 2] * sh;
+        out[d + 3] = src[s + 3];
+      }
+    g.putImageData(img, 0, 0);
+  }
+  return c.toDataURL();
 }
 
 // ---------- sky / effects ----------

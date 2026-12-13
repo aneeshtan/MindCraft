@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { B, SOLID, UNBREAKABLE, CROSS, DECOR } from "./blocks";
 import { fbm, fbm3, hash2, valueNoise, rand01 } from "./noise";
 import { createAtlasTexture, atlasUV, tileOfFace } from "./textures";
+import { isDark } from "./theme";
 
 export const CS = 16;
 export const H = 64;
@@ -58,6 +59,29 @@ const AO_TINT = [
   0.94, 0.90, 0.95,
   1.00, 1.00, 1.00,
 ];
+
+// Dark Blocks: plain grey shading with more bite — no colour cast at all.
+// prettier-ignore
+const FACE_SHADE_DARK = [
+  0.80, 0.80, 0.80,
+  0.80, 0.80, 0.80,
+  0.58, 0.58, 0.58,
+  1.00, 1.00, 1.00,
+  0.90, 0.90, 0.90,
+  0.90, 0.90, 0.90,
+];
+// prettier-ignore
+const AO_TINT_DARK = [
+  0.52, 0.52, 0.52,
+  0.70, 0.70, 0.70,
+  0.86, 0.86, 0.86,
+  1.00, 1.00, 1.00,
+];
+/** The shading tables in use; picked from the theme when a World is built. */
+let faceShade = FACE_SHADE;
+let aoTint = AO_TINT;
+/** strength of the slow warm/cool colour drift across the land (candy only) */
+let warmDrift = 0.055;
 
 // The chunk being meshed is copied, with a one-block border from its eight
 // neighbours, into this scratch volume so every lookup is plain index math.
@@ -149,6 +173,19 @@ export const WORLD_LIGHT_GAIN = 0.58;
  * instead of going grey or black. Tint it with `world.setGlow()`.
  */
 export const WORLD_GLOW = 0.52;
+/**
+ * The same two knobs for the Dark Blocks theme. There the sky gives natural
+ * light (about 3.2 in total at noon, 0.5-0.8 on a blue night), blocks barely
+ * glow by themselves, and so a sunlit top face comes out as painted (~1.0)
+ * while night sinks to roughly a quarter of that: dark, but you can still see
+ * where you are going. Fine-tune at run time with `world.setGlow()` and
+ * `world.setLightGain()`.
+ */
+export const WORLD_LIGHT_GAIN_DARK = 0.9;
+export const WORLD_GLOW_DARK = 0.1;
+/** the light gain / self-glow of the theme in use right now */
+export const worldLightGain = (): number => (isDark() ? WORLD_LIGHT_GAIN_DARK : WORLD_LIGHT_GAIN);
+export const worldGlow = (): number => (isDark() ? WORLD_GLOW_DARK : WORLD_GLOW);
 
 /** flower colours, ordered so neighbouring drifts differ */
 const FLOWERS = [B.FLOWER_P, B.FLOWER_Y, B.FLOWER_B, B.FLOWER_R, B.FLOWER_V, B.FLOWER_P, B.FLOWER_Y];
@@ -186,6 +223,10 @@ export class World {
 
   constructor(seed: number) {
     this.seed = seed;
+    const dark = isDark();
+    faceShade = dark ? FACE_SHADE_DARK : FACE_SHADE;
+    aoTint = dark ? AO_TINT_DARK : AO_TINT;
+    warmDrift = dark ? 0 : 0.055;
     const atlas = createAtlasTexture();
     const timeU = this.timeU;
     this.material = new THREE.MeshLambertMaterial({ map: atlas, vertexColors: true });
@@ -193,20 +234,22 @@ export class World {
       map: atlas, vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide,
     });
     this.waterMaterial = new THREE.MeshLambertMaterial({
-      map: atlas, vertexColors: true, transparent: true, opacity: 0.74, depthWrite: false,
+      map: atlas, vertexColors: true, transparent: true, opacity: dark ? 0.8 : 0.74, depthWrite: false,
     });
     for (const m of [this.material, this.cutoutMaterial, this.waterMaterial]) {
-      m.color.setScalar(WORLD_LIGHT_GAIN);
-      m.emissive.setScalar(WORLD_GLOW);
+      m.color.setScalar(worldLightGain());
+      m.emissive.setScalar(worldGlow());
     }
     // The glow is a share of each block's own painted colour (texture x AO x
     // face tint) rather than a flat colour, so shade keeps its soft shape.
     // It follows the sky light the scene provides: dimmer (never off) at
     // night, and leaning toward the sky's colour.
+    // Dark Blocks keeps it plain: a small, untinted share that does not follow
+    // the sky, so the night is as dark as the sky lights say it is.
     const glow = (shader: { fragmentShader: string }) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <emissivemap_fragment>",
-        `{
+        dark ? "totalEmissiveRadiance *= diffuseColor.rgb;" : `{
           vec3 wcSky = vec3(1.0);
           #if NUM_HEMI_LIGHTS > 0
             wcSky = hemisphereLights[0].skyColor;
@@ -263,7 +306,7 @@ export class World {
             vec2 wp = vWc.xy;
             float w1 = sin(wp.x * 2.9 + uTime * 1.1 + sin(wp.y * 1.9 + uTime * 0.7) * 1.6);
             float w2 = sin(wp.y * 3.3 - uTime * 0.9 + sin(wp.x * 1.7 - uTime * 0.5) * 1.6);
-            float glint = smoothstep(0.7, 0.98, w1 * w2) * step(0.5, vWc.z);
+            float glint = smoothstep(0.7, 0.98, w1 * w2) * step(0.5, vWc.z)${dark ? " * 0.3" : ""};
             float swell = 0.5 + 0.5 * sin(wp.x * 0.45 + wp.y * 0.35 + uTime * 0.6);
             diffuseColor.rgb *= 0.95 + 0.1 * swell;
             diffuseColor.rgb += glint * 0.3;
@@ -282,6 +325,16 @@ export class World {
     this.material.emissive.setRGB(r, g, b);
     this.cutoutMaterial.emissive.setRGB(r, g, b);
     this.waterMaterial.emissive.setRGB(r, g, b);
+  }
+
+  /**
+   * Optional: how strongly the scene's lights show on blocks (see
+   * WORLD_LIGHT_GAIN); 1 means "exactly as lit".
+   */
+  setLightGain(v: number): void {
+    this.material.color.setScalar(v);
+    this.cutoutMaterial.color.setScalar(v);
+    this.waterMaterial.color.setScalar(v);
   }
 
   /**
@@ -607,7 +660,7 @@ export class World {
       for (let vx = 0; vx <= CS; vx++) {
         const x = ox + vx;
         const z = oz + vz;
-        vertWarm[vz * (CS + 1) + vx] = Math.sin(x * 0.11 + z * 0.07) * Math.sin(z * 0.13 - x * 0.05) * 0.055;
+        vertWarm[vz * (CS + 1) + vx] = Math.sin(x * 0.11 + z * 0.07) * Math.sin(z * 0.13 - x * 0.05) * warmDrift;
       }
 
     /** one cube face; ao = false for faces that should stay evenly lit */
@@ -620,9 +673,9 @@ export class World {
       const dv = uvr[3] - v0;
       const { pos, col, uv, norm, idx } = buf;
       const base = buf.nv;
-      const sr = FACE_SHADE[f * 3] * gain;
-      const sg = FACE_SHADE[f * 3 + 1] * gain;
-      const sb = FACE_SHADE[f * 3 + 2] * gain;
+      const sr = faceShade[f * 3] * gain;
+      const sg = faceShade[f * 3 + 1] * gain;
+      const sb = faceShade[f * 3 + 2] * gain;
       for (let c = 0; c < 4; c++) {
         const k = (f * 4 + c) * 3;
         const px = FACE_POS[k];
@@ -643,9 +696,9 @@ export class World {
         norm[v3] = FACE_DIR[f * 3] * 127;
         norm[v3 + 1] = FACE_DIR[f * 3 + 1] * 127;
         norm[v3 + 2] = FACE_DIR[f * 3 + 2] * 127;
-        col[v3] = sr * AO_TINT[a * 3] * (1 + w);
-        col[v3 + 1] = sg * AO_TINT[a * 3 + 1];
-        col[v3 + 2] = sb * AO_TINT[a * 3 + 2] * (1 - w);
+        col[v3] = sr * aoTint[a * 3] * (1 + w);
+        col[v3 + 1] = sg * aoTint[a * 3 + 1];
+        col[v3 + 2] = sb * aoTint[a * 3 + 2] * (1 - w);
         const v2 = (base + c) * 2;
         uv[v2] = u0 + FACE_UV[(f * 4 + c) * 2] * du;
         uv[v2 + 1] = v0 + FACE_UV[(f * 4 + c) * 2 + 1] * dv;
