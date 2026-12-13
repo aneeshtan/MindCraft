@@ -1325,3 +1325,880 @@ canvas {
     transition: none;
   }
 }
+
+/* ---------- small coloured bits that used to be inline styles ---------- */
+.wc-game-btn {
+  border-radius: 26px;
+}
+.wc-chip-flat {
+  box-shadow: 0 0 0 2px var(--cc-line);
+}
+.wc-chip-word {
+  background: #fff;
+}
+.wc-chip-word.gold {
+  background: #fff3c4;
+}
+.wc-chip-chest {
+  box-shadow:
+    0 0 0 2.5px #ffd97a,
+    0 4px 10px rgba(120, 80, 170, 0.22);
+}
+.wc-medal {
+  background: #ece2fb;
+  color: #a892cf;
+  box-shadow: 0 3px 0 #d5c2f2;
+}
+.wc-medal.on {
+  background: linear-gradient(180deg, #ffe9a3, #ffc857);
+  color: #8a4b00;
+  box-shadow:
+    0 3px 0 #e79f2c,
+    0 0 0 3px rgba(255, 200, 87, 0.35);
+}
+.wc-medal-mark {
+  background: #b79cf7;
+}
+.wc-medal-mark.on {
+  background: #36b884;
+}
+.wc-dot-blue {
+  background: linear-gradient(180deg, #a9deff, #6cbdf7);
+  box-shadow: 0 2.5px 0 #4497dc;
+}
+.wc-trader-face {
+  background: linear-gradient(180deg, #ffe1c8, #ffc6a8);
+  box-shadow:
+    0 0 0 2.5px var(--cc-line),
+    0 6px 12px rgba(120, 80, 170, 0.25);
+}
+.wc-trader-hat {
+  background: #9b7bf0;
+}
+.burst-px {
+  display: block;
+}
+
+/* ---------- the look picker ---------- */
+/* picture only: the children who press it mostly cannot read yet */
+.title-look {
+  position: relative;
+  width: 2.75rem;
+  padding: 0;
+}
+.title-look-label {
+  display: none;
+}
+.title-look.is-new::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--cc-pink-deep);
+  border: 2.5px solid #fff;
+}
+/* phone sideways: the centred logo makes room for the extra button */
+@media (max-height: 520px) and (min-width: 741px) and (max-width: 900px) {
+  .title-logo {
+    margin-right: 64px;
+  }
+}
+.theme-swatch {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 14px;
+}
+.theme-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 10px 12px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--cc-ink);
+  background: #fff;
+  border: 3px solid var(--cc-line);
+  border-radius: 22px;
+  box-shadow: 0 4px 0 rgba(201, 179, 255, 0.45);
+  transition:
+    transform 0.16s var(--spring),
+    box-shadow 0.12s;
+}
+.theme-card:hover {
+  transform: translateY(-3px);
+}
+.theme-card:active {
+  transform: translateY(2px) scale(0.98);
+}
+.theme-card[aria-pressed="true"] {
+  border-color: var(--cc-mint-deep);
+  box-shadow:
+    0 0 0 4px rgba(95, 220, 166, 0.4),
+    0 4px 0 rgba(54, 184, 132, 0.5);
+}
+.theme-card-name {
+  margin-top: 6px;
+}
+.theme-card-blurb {
+  color: var(--cc-ink-mid);
+}
+.theme-card-tick {
+  position: absolute;
+  top: -10px;
+  right: -10px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  color: #fff;
+  background: #36b884;
+  border: 3px solid #fff;
+  box-shadow: 0 3px 0 #1f9468;
+}
+/* covers the restart, already wearing the colours of the look we are going to */
+.theme-switching {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  animation: veilIn 0.18s ease both;
+}
+.theme-switching-card {
+  width: min(46vw, 300px);
+  padding: 8px;
+}
+.theme-switching[data-to="candy"] {
+  background: linear-gradient(180deg, #a9dcff 0%, #d9c9ff 52%, #ffc9e3 100%);
+  color: #5a3e7a;
+}
+.theme-switching[data-to="candy"] .theme-switching-card {
+  background: #fff;
+  border-radius: 24px;
+  box-shadow: 0 10px 24px rgba(120, 80, 170, 0.3);
+}
+.theme-switching[data-to="dark"] {
+  background: #10131a;
+  color: #ffd83d;
+  text-shadow: 3px 3px 0 #000;
+}
+.theme-switching[data-to="dark"] .theme-switching-card {
+  background: #0e0e13;
+  border: 3px solid #000;
+  box-shadow: 0 0 0 2px #4a4a55;
+}
+.theme-switching[data-to="dark"] .theme-swatch {
+  border-radius: 0;
+}
+
+/* =====================================================================
+   DARK BLOCKS
+   The game's own original pixel look: near-black panels with a hard
+   border, light text, yellow and green accents, chunky square buttons
+   with a pixel bevel. Everything below is scoped to the dark theme, so
+   Candy World above is untouched.
+   ===================================================================== */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --dk-panel: rgba(14, 14, 19, 0.94);
+  --dk-edge: #4a4a55;
+  --dk-text: #f2f2f2;
+  --dk-dim: #c5c8d2;
+  --dk-yellow: #ffd83d;
+  --dk-green: #7dff8a;
+  --dk-bevel: inset 2px 2px 0 rgba(255, 255, 255, 0.38), inset -2px -3px 0 rgba(0, 0, 0, 0.38);
+  --dk-bevel-in: inset 2px 2px 0 rgba(0, 0, 0, 0.3), inset -2px -2px 0 rgba(255, 255, 255, 0.15);
+
+  /* fills */
+  --cc-pink: #b98cf0;
+  --cc-pink-deep: #e0564e;
+  --cc-blue: #6fb1ff;
+  --cc-blue-deep: #3f6fd0;
+  --cc-mint: #7dff8a;
+  --cc-mint-deep: #4e8f2a;
+  --cc-lav: #8a8a99;
+  --cc-lav-deep: #6d6d7a;
+  --cc-lemon: #ffe98a;
+  --cc-sun: #ffd83d;
+  --cc-peach: #e0a070;
+  --cc-cream: #1c1c24;
+  /* text */
+  --cc-ink: #f2f2f2;
+  --cc-ink-soft: #a9adba;
+  --cc-ink-mid: #c5c8d2;
+  --cc-line: #4a4a55;
+  --cc-pink-ink: #ffd83d;
+  --cc-blue-ink: #8cc8ff;
+  --cc-mint-ink: #7dff8a;
+  --cc-sun-ink: #ffc24a;
+  --cc-lav-ink: #b4bcff;
+  --cc-panel: rgba(14, 14, 19, 0.92);
+  --cc-boot: linear-gradient(180deg, #0c1020 0%, #121829 55%, #1a2033 100%);
+  --cc-sky-night: #0a0e1c;
+  --spring: cubic-bezier(0.2, 1, 0.4, 1);
+
+  /* the same tokens as Tailwind utilities read them (text-cc-ink, bg-cc-pink …) */
+  --color-cc-pink: var(--cc-pink);
+  --color-cc-pink-deep: var(--cc-pink-deep);
+  --color-cc-blue: var(--cc-blue);
+  --color-cc-blue-deep: var(--cc-blue-deep);
+  --color-cc-mint: var(--cc-mint);
+  --color-cc-mint-deep: var(--cc-mint-deep);
+  --color-cc-lav: var(--cc-lav);
+  --color-cc-lav-deep: var(--cc-lav-deep);
+  --color-cc-lemon: var(--cc-lemon);
+  --color-cc-sun: var(--cc-sun);
+  --color-cc-peach: var(--cc-peach);
+  --color-cc-cream: var(--cc-cream);
+  --color-cc-ink: var(--cc-ink);
+  --color-cc-ink-soft: var(--cc-ink-soft);
+  --color-cc-line: var(--cc-line);
+  --color-cc-ink-mid: var(--cc-ink-mid);
+  --color-cc-pink-ink: var(--cc-pink-ink);
+  --color-cc-blue-ink: var(--cc-blue-ink);
+  --color-cc-mint-ink: var(--cc-mint-ink);
+  --color-cc-sun-ink: var(--cc-sun-ink);
+  --color-cc-lav-ink: var(--cc-lav-ink);
+}
+html[data-theme="dark"] body {
+  background: #10131a;
+}
+html[data-theme="dark"] img {
+  image-rendering: pixelated;
+}
+
+/* ----- buttons ----- */
+html[data-theme="dark"] .wc-btn {
+  --btn-bg: #6d6d6d;
+  color: #fff;
+  letter-spacing: 0.03em;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+  background: var(--btn-bg);
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow: var(--dk-bevel);
+  transition:
+    filter 0.08s,
+    transform 0.05s;
+}
+html[data-theme="dark"] .wc-btn:hover {
+  filter: brightness(1.18);
+}
+html[data-theme="dark"] .wc-btn:active {
+  transform: translateY(2px);
+  box-shadow: var(--dk-bevel-in);
+}
+html[data-theme="dark"] .wc-btn:disabled {
+  opacity: 0.45;
+  filter: none;
+}
+html[data-theme="dark"] .wc-btn-green {
+  --btn-bg: #4e8f2a;
+}
+html[data-theme="dark"] .wc-btn-blue {
+  --btn-bg: #3f5ea8;
+}
+html[data-theme="dark"] .wc-btn-red {
+  --btn-bg: #a83f3f;
+}
+html[data-theme="dark"] .wc-btn-pink {
+  --btn-bg: #7a4fb0;
+}
+html[data-theme="dark"] .wc-btn-sun {
+  --btn-bg: #b9860f;
+}
+html[data-theme="dark"] .wc-btn-soft {
+  --btn-bg: #3a3a45;
+  color: var(--dk-text);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+}
+html[data-theme="dark"] .wc-game-btn {
+  border-radius: 0;
+}
+
+/* ----- panels, chips, slots ----- */
+html[data-theme="dark"] .wc-panel {
+  background: var(--dk-panel);
+  color: var(--dk-text);
+  border: 3px solid #000;
+  border-radius: 0;
+  box-shadow:
+    0 0 0 2px var(--dk-edge),
+    0 14px 40px rgba(0, 0, 0, 0.6);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-theme="dark"] .wc-chip {
+  background: rgba(14, 14, 19, 0.9);
+  color: var(--dk-text);
+  border: 2px solid var(--dk-edge);
+  border-radius: 0;
+  box-shadow: 0 0 0 2px #000;
+}
+html[data-theme="dark"] .wc-chip-flat {
+  box-shadow: 0 0 0 2px #000;
+}
+html[data-theme="dark"] .wc-chip-word {
+  background: #2a2a33;
+}
+html[data-theme="dark"] .wc-chip-word.gold {
+  background: #3a300d;
+  border-color: #b9860f;
+}
+html[data-theme="dark"] .wc-chip-chest {
+  border-color: var(--dk-yellow);
+  box-shadow: 0 0 0 2px #000;
+}
+html[data-theme="dark"] .wc-slot {
+  background: #8b8b8b;
+  border: 3px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  border-radius: 0;
+  box-shadow: none;
+  transition: none;
+}
+html[data-theme="dark"] .wc-slot.sel {
+  background: #a5a5a5;
+  border-color: #373737 #ffffff #ffffff #373737;
+  box-shadow: none;
+  outline: 3px solid #fff;
+  outline-offset: 1px;
+  transform: none;
+}
+html[data-theme="dark"] .logo-outline {
+  color: var(--dk-yellow);
+  text-shadow:
+    -3px 0 0 #2a1d00, 3px 0 0 #2a1d00, 0 -3px 0 #2a1d00, 0 3px 0 #2a1d00,
+    -3px -3px 0 #2a1d00, 3px -3px 0 #2a1d00, -3px 3px 0 #2a1d00, 3px 3px 0 #2a1d00,
+    6px 7px 0 rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] .pixel-shadow {
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.7);
+}
+
+/* ----- focus ----- */
+html[data-theme="dark"] :focus-visible,
+html[data-theme="dark"] .wc-btn:focus-visible,
+html[data-theme="dark"] .wc-round:focus-visible,
+html[data-theme="dark"] .wc-close:focus-visible {
+  outline: 3px solid var(--dk-yellow);
+  outline-offset: 2px;
+}
+
+/* ----- veils & dialogs ----- */
+html[data-theme="dark"] .wc-veil {
+  background: rgba(4, 6, 12, 0.62);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-theme="dark"] .wc-veil-pink {
+  background: rgba(10, 8, 16, 0.7);
+}
+html[data-theme="dark"] .wc-veil-calm {
+  background: rgba(6, 8, 14, 0.86);
+}
+html[data-theme="dark"] .wc-veil-solid {
+  background: #10131a;
+}
+html[data-theme="dark"] .wc-dialog {
+  border-radius: 0;
+  background: rgba(14, 14, 19, 0.97);
+}
+html[data-theme="dark"] .wc-dialog-head {
+  border-bottom: 2px solid #000;
+  box-shadow: 0 2px 0 #2c2c36;
+  background: rgba(255, 255, 255, 0.04);
+}
+html[data-theme="dark"] .wc-dialog-head h2 {
+  color: var(--dk-yellow);
+  text-shadow: 2px 2px 0 #000;
+}
+html[data-theme="dark"] .wc-badge {
+  --bg: #6d6d6d;
+  border-radius: 0;
+  color: #fff;
+  background: var(--bg);
+  border: 2px solid #000;
+  box-shadow: var(--dk-bevel);
+  transform: none;
+}
+html[data-theme="dark"] .wc-badge svg {
+  filter: drop-shadow(1.5px 1.5px 0 rgba(0, 0, 0, 0.5));
+}
+html[data-theme="dark"] [data-tone="pink"] {
+  --bg: #7a4fb0;
+}
+html[data-theme="dark"] [data-tone="blue"] {
+  --bg: #3f5ea8;
+}
+html[data-theme="dark"] [data-tone="mint"] {
+  --bg: #4e8f2a;
+}
+html[data-theme="dark"] [data-tone="sun"] {
+  --bg: #b9860f;
+}
+html[data-theme="dark"] [data-tone="lav"] {
+  --bg: #6d6d6d;
+}
+html[data-theme="dark"] [data-tone="peach"] {
+  --bg: #b0622a;
+}
+html[data-theme="dark"] .wc-close {
+  border-radius: 0;
+  color: #fff;
+  background: #a83f3f;
+  border: 2px solid #000;
+  box-shadow: var(--dk-bevel);
+  transition: filter 0.08s;
+}
+html[data-theme="dark"] .wc-close:hover {
+  transform: none;
+  filter: brightness(1.2);
+}
+html[data-theme="dark"] .wc-close:active {
+  transform: translateY(2px);
+  box-shadow: var(--dk-bevel-in);
+}
+
+/* ----- cards ----- */
+html[data-theme="dark"] .wc-card {
+  background: #23232c;
+  color: var(--dk-text);
+  border: 2px solid #3f3f4b;
+  border-radius: 0;
+  box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.28);
+}
+html[data-theme="dark"] .wc-card-sun {
+  background: #302809;
+  border-color: #a37a12;
+}
+html[data-theme="dark"] .wc-card-mint {
+  background: #14291a;
+  border-color: #3f8a45;
+}
+html[data-theme="dark"] .wc-card-blue {
+  background: #15233c;
+  border-color: #3f5ea8;
+}
+html[data-theme="dark"] .wc-card-pink {
+  background: #261c35;
+  border-color: #6a4a9c;
+}
+html[data-theme="dark"] .wc-card-ghost {
+  background: rgba(255, 255, 255, 0.04);
+  border-style: dashed;
+  border-color: #4a4a55;
+  box-shadow: none;
+}
+html[data-theme="dark"] .wc-unknown {
+  color: #6c6c7a;
+}
+html[data-theme="dark"] .wc-medal {
+  border-radius: 0;
+  border: 2px solid #000;
+  background: #33333d;
+  color: #8a8a99;
+  box-shadow: var(--dk-bevel);
+}
+html[data-theme="dark"] .wc-medal.on {
+  background: #e0b020;
+  color: #3a2a00;
+  box-shadow: var(--dk-bevel), 0 0 0 2px rgba(255, 216, 61, 0.35);
+}
+html[data-theme="dark"] .wc-medal-mark {
+  border-radius: 0;
+  border: 2px solid #000;
+  background: #55555f;
+}
+html[data-theme="dark"] .wc-medal-mark.on {
+  background: #4e8f2a;
+}
+html[data-theme="dark"] .wc-dot-blue {
+  border-radius: 0;
+  background: #3f5ea8;
+  border: 2px solid #000;
+  box-shadow: var(--dk-bevel);
+}
+html[data-theme="dark"] .wc-track {
+  border-radius: 0;
+  background: #07070a;
+  border: 2px solid #000;
+  box-shadow: 0 0 0 1px #3a3a45;
+}
+html[data-theme="dark"] .wc-rainbow-bar {
+  border-radius: 0;
+  background: repeating-linear-gradient(90deg, #7dff8a 0 12px, #5fdc6e 12px 24px);
+  animation: none;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.25);
+}
+
+/* ----- segmented control & switch ----- */
+html[data-theme="dark"] .wc-seg {
+  gap: 0;
+  padding: 0;
+  border-radius: 0;
+  background: #1a1a21;
+  border: 2px solid #000;
+  box-shadow: none;
+}
+html[data-theme="dark"] .wc-seg > button {
+  border-radius: 0;
+  color: var(--dk-dim);
+  background: #33333d;
+  box-shadow: var(--dk-bevel);
+  transition: filter 0.08s;
+}
+html[data-theme="dark"] .wc-seg > button + button {
+  border-left: 2px solid #000;
+}
+html[data-theme="dark"] .wc-seg > button:active {
+  transform: none;
+  filter: brightness(1.2);
+}
+html[data-theme="dark"] .wc-seg > button[aria-pressed="true"] {
+  color: #fff;
+  background: #4e8f2a;
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+  box-shadow: var(--dk-bevel);
+}
+html[data-theme="dark"] .wc-switch {
+  border-radius: 0;
+  background: #2a2a33;
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.45);
+}
+html[data-theme="dark"] .wc-switch::after {
+  top: 2px;
+  left: 2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 0;
+  background: #9a9aa6;
+  box-shadow: var(--dk-bevel);
+  transition: transform 0.12s steps(3);
+}
+html[data-theme="dark"] .wc-switch[aria-pressed="true"] {
+  background: #2f5c1a;
+}
+html[data-theme="dark"] .wc-switch[aria-pressed="true"]::after {
+  background: #7dff8a;
+}
+
+/* ----- square tiles (the title tray) ----- */
+html[data-theme="dark"] .wc-round {
+  color: var(--dk-text);
+  text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.6);
+}
+html[data-theme="dark"] .wc-round > .disc {
+  border-radius: 0;
+  color: #fff;
+  background: var(--bg, #6d6d6d);
+  border: 2px solid #000;
+  box-shadow: var(--dk-bevel);
+  transition:
+    filter 0.08s,
+    transform 0.05s;
+}
+html[data-theme="dark"] .wc-round > .disc svg {
+  filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.45));
+}
+html[data-theme="dark"] .wc-round:hover > .disc {
+  transform: translateY(-2px);
+  filter: brightness(1.18);
+}
+html[data-theme="dark"] .wc-round:active > .disc {
+  transform: translateY(2px);
+  box-shadow: var(--dk-bevel-in);
+}
+
+/* ----- PIN pad safety net: its yellow title is right at home here ----- */
+html[data-theme="dark"] .wc-pin-host .text-\[\#ffd83d\] {
+  color: var(--dk-yellow);
+  text-shadow: 2px 2px 0 #000;
+}
+html[data-theme="dark"] .wc-pin-host .text-\[\#ff9a9a\] {
+  color: #ff9a9a;
+}
+html[data-theme="dark"] .wc-pin-host .border-white\/50 {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+/* ----- toasts ----- */
+html[data-theme="dark"] .wc-toast {
+  --t-line: #4a4a55;
+  border-radius: 0;
+  background: rgba(14, 14, 19, 0.96);
+  color: var(--dk-text);
+  border: 2px solid var(--t-line);
+  box-shadow:
+    0 0 0 2px #000,
+    0 8px 20px rgba(0, 0, 0, 0.5);
+}
+html[data-theme="dark"] .wc-toast .wc-badge {
+  border-radius: 0;
+}
+html[data-theme="dark"] .wc-toast-award {
+  --t-line: #ffd83d;
+  background: rgba(24, 20, 6, 0.96);
+}
+html[data-theme="dark"] .wc-toast-warn {
+  --t-line: #ffb347;
+  background: rgba(14, 14, 19, 0.96);
+}
+
+/* ----- "ouch" + low hearts: red again, but soft ----- */
+html[data-theme="dark"] .wc-ouch {
+  background: radial-gradient(ellipse at center, transparent 52%, rgba(210, 50, 40, 0.3) 84%, rgba(190, 30, 30, 0.5) 100%);
+}
+html[data-theme="dark"] .wc-low {
+  background: radial-gradient(ellipse at center, transparent 62%, rgba(200, 40, 40, 0.2) 90%, rgba(180, 30, 30, 0.34) 100%);
+}
+@keyframes micPulseDark {
+  0% {
+    box-shadow: 0 0 0 0 rgba(255, 216, 61, 0.75);
+  }
+  100% {
+    box-shadow: 0 0 0 26px rgba(255, 216, 61, 0);
+  }
+}
+html[data-theme="dark"] .anim-mic {
+  animation-name: micPulseDark;
+}
+html[data-theme="dark"] .confetti-piece {
+  border-radius: 0 !important;
+}
+
+/* ----- title screen ----- */
+html[data-theme="dark"] .title-root {
+  background: linear-gradient(180deg, rgba(6, 8, 16, 0.45) 0%, rgba(6, 8, 16, 0.05) 34%, rgba(6, 8, 16, 0.6) 100%);
+}
+html[data-theme="dark"] .title-logo {
+  letter-spacing: 0.03em;
+}
+html[data-theme="dark"] .title-logo .l-wave {
+  animation: logoDropDark 0.4s steps(4) both;
+  animation-delay: calc(var(--i) * 0.05s);
+  filter: drop-shadow(0.06em 0.07em 0 rgba(0, 0, 0, 0.6));
+}
+@keyframes logoDropDark {
+  0% {
+    opacity: 0;
+    transform: translateY(-0.6em);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+html[data-theme="dark"] .title-logo .l-ink {
+  color: var(--dk-yellow);
+  -webkit-text-stroke: 0.15em #2a1d00;
+  transform: none;
+  transition: transform 0.08s steps(2);
+}
+html[data-theme="dark"] .title-logo .l-ink:hover {
+  transform: translateY(-0.1em);
+}
+html[data-theme="dark"] .title-tag {
+  color: var(--dk-green);
+  text-shadow: 2px 2px 0 #000;
+}
+html[data-theme="dark"] .title-start {
+  border-width: 3px;
+  animation: none;
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.5);
+  box-shadow:
+    inset 3px 3px 0 rgba(255, 255, 255, 0.38),
+    inset -3px -4px 0 rgba(0, 0, 0, 0.38),
+    0 0 0 2px rgba(0, 0, 0, 0.35);
+}
+html[data-theme="dark"] .title-start::after {
+  display: none;
+}
+html[data-theme="dark"] .title-start .play-dot {
+  border-radius: 0;
+  background: #1d3a12;
+  color: var(--dk-green);
+  border: 2px solid #000;
+  box-shadow: inset 2px 2px 0 rgba(0, 0, 0, 0.35);
+}
+html[data-theme="dark"] .title-tray,
+html[data-theme="dark"] .title-quest {
+  border-radius: 0;
+}
+html[data-theme="dark"] .title-quest.done {
+  box-shadow:
+    0 0 0 2px var(--dk-yellow),
+    0 14px 40px rgba(0, 0, 0, 0.6);
+}
+html[data-theme="dark"] .title-note {
+  border-radius: 0;
+  background: rgba(14, 14, 19, 0.82);
+  color: var(--dk-dim);
+}
+html[data-theme="dark"] .title-look.is-new::after {
+  border-radius: 0;
+  background: var(--dk-yellow);
+  border: 2px solid #000;
+}
+html[data-theme="dark"] .wc-star-on {
+  color: var(--dk-yellow);
+}
+html[data-theme="dark"] .wc-star-on path {
+  stroke: #7a5c00;
+}
+html[data-theme="dark"] .wc-star-off {
+  color: #2c2c36;
+}
+html[data-theme="dark"] .wc-star-off path {
+  stroke: #666674;
+}
+
+/* no clouds or hearts here: just a few pixels of dust drifting up at dusk */
+html[data-theme="dark"] .puff-cloud,
+html[data-theme="dark"] .float-heart {
+  display: none;
+}
+@keyframes moteRise {
+  0% {
+    transform: translateY(0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(-90px);
+    opacity: 0;
+  }
+}
+html[data-theme="dark"] .sparkle {
+  width: 6px;
+  height: 6px;
+  clip-path: none;
+  filter: none;
+  background: var(--dk-green);
+  animation: moteRise 7s steps(18) infinite;
+}
+html[data-theme="dark"] .sparkle:nth-child(odd) {
+  background: var(--dk-yellow);
+  width: 4px;
+  height: 4px;
+}
+
+/* ----- Zed and his speech bubble ----- */
+@keyframes bobYDark {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+html[data-theme="dark"] .anim-bob {
+  animation: bobYDark 2.4s steps(4) infinite;
+}
+html[data-theme="dark"] .puff-pupils {
+  transition: none;
+}
+html[data-theme="dark"] .wc-bubble {
+  background: rgba(14, 14, 19, 0.95);
+  color: var(--dk-text);
+  border-radius: 0;
+  border: 2px solid var(--dk-edge);
+  box-shadow: 0 0 0 2px #000;
+}
+html[data-theme="dark"] .wc-bubble.tail-r::after {
+  right: -8px;
+  width: 10px;
+  height: 10px;
+  background: #0e0e13;
+  border-right: 2px solid var(--dk-edge);
+  border-bottom: 2px solid var(--dk-edge);
+  border-radius: 0;
+  box-shadow: 2px 2px 0 #000;
+}
+html[data-theme="dark"] .speech-tail::after {
+  border-top-color: #0e0e13;
+}
+html[data-theme="dark"] .menu-lift:hover {
+  transform: translateY(-2px);
+}
+html[data-theme="dark"] .wc-trader-face {
+  border-radius: 0;
+  border: 2px solid #000;
+  background: #c99466;
+  box-shadow: var(--dk-bevel);
+}
+html[data-theme="dark"] .wc-trader-face > span {
+  border-radius: 0;
+}
+html[data-theme="dark"] .wc-trader-face > span.bg-cc-ink {
+  background: #14141b;
+}
+html[data-theme="dark"] .wc-trader-face > span.border-cc-ink {
+  border-color: #14141b;
+}
+html[data-theme="dark"] .wc-trader-face > span.bg-cc-pink-deep {
+  background: #a8683f;
+}
+html[data-theme="dark"] .wc-trader-hat {
+  background: #3f5ea8;
+}
+
+/* ----- the look picker ----- */
+html[data-theme="dark"] .theme-swatch {
+  border-radius: 0;
+}
+html[data-theme="dark"] .theme-card {
+  color: var(--dk-text);
+  background: #23232c;
+  border: 3px solid #000;
+  border-radius: 0;
+  box-shadow: 0 0 0 2px #4a4a55;
+  transition: filter 0.08s;
+}
+html[data-theme="dark"] .theme-card:hover {
+  transform: none;
+  filter: brightness(1.12);
+}
+html[data-theme="dark"] .theme-card:active {
+  transform: translateY(2px);
+}
+html[data-theme="dark"] .theme-card[aria-pressed="true"] {
+  border-color: #000;
+  box-shadow: 0 0 0 3px var(--dk-green);
+}
+html[data-theme="dark"] .theme-card-name {
+  color: var(--dk-yellow);
+  text-shadow: 2px 2px 0 #000;
+}
+html[data-theme="dark"] .theme-card-tick {
+  border-radius: 0;
+  background: #4e8f2a;
+  border: 2px solid #000;
+  box-shadow: var(--dk-bevel);
+}
+
+/* ----- scrollbars ----- */
+html[data-theme="dark"] ::-webkit-scrollbar-thumb {
+  background: #4a4a55;
+  border: 2px solid #1a1a20;
+  border-radius: 0;
+}
+html[data-theme="dark"] ::-webkit-scrollbar-track {
+  background: #1a1a20;
+  border-radius: 0;
+}
