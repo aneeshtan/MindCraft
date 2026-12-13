@@ -38,6 +38,19 @@ export const B = {
   EGG: 35,
   MILK: 36,
   BED: 37,
+  // --- cotton-candy flora (appended; ids above are stored in saves, never renumber) ---
+  LEAVES_PINK: 38,
+  LEAVES_BLUE: 39,
+  LEAVES_LAV: 40,
+  LOG_CANDY: 41,
+  FLOWER_P: 42,
+  FLOWER_B: 43,
+  FLOWER_V: 44,
+  MUSHROOM: 45,
+  LOLLIPOP: 46,
+  CACTUS: 47,
+  TUFT: 48,
+  CANDY_CANE: 49,
 } as const;
 
 export type BlockId = number;
@@ -86,6 +99,19 @@ export const TILE = {
   WHEAT: 40,
   BED_TOP: 41,
   BED_SIDE: 42,
+  LEAVES_PINK: 43,
+  LEAVES_BLUE: 44,
+  LEAVES_LAV: 45,
+  LOG_CANDY_SIDE: 46,
+  LOG_CANDY_TOP: 47,
+  FLOWER_P: 48,
+  FLOWER_B: 49,
+  FLOWER_V: 50,
+  MUSHROOM: 51,
+  LOLLIPOP: 52,
+  CACTUS: 53,
+  TUFT: 54,
+  CANDY_CANE: 55,
 } as const;
 
 export const BLOCK_NAME: Record<number, string> = {
@@ -126,6 +152,18 @@ export const BLOCK_NAME: Record<number, string> = {
   [B.EGG]: "Egg",
   [B.MILK]: "Milk",
   [B.BED]: "Bed",
+  [B.LEAVES_PINK]: "Pink Leaves",
+  [B.LEAVES_BLUE]: "Blue Leaves",
+  [B.LEAVES_LAV]: "Purple Leaves",
+  [B.LOG_CANDY]: "Candy Wood",
+  [B.FLOWER_P]: "Pink Flower",
+  [B.FLOWER_B]: "Blue Flower",
+  [B.FLOWER_V]: "Purple Flower",
+  [B.MUSHROOM]: "Mushroom",
+  [B.LOLLIPOP]: "Lollipop",
+  [B.CACTUS]: "Cactus",
+  [B.TUFT]: "Tall Grass",
+  [B.CANDY_CANE]: "Candy Cane",
 };
 
 export const SOLID: Record<number, boolean> = {
@@ -153,13 +191,25 @@ export const SOLID: Record<number, boolean> = {
   [B.FARMLAND]: true,
   [B.WOOL]: true,
   [B.BED]: true,
+  [B.LEAVES_PINK]: true,
+  [B.LEAVES_BLUE]: true,
+  [B.LEAVES_LAV]: true,
+  [B.LOG_CANDY]: true,
 };
 
-// Non-solid decorative blocks rendered as crossing quads.
-export const CROSS = new Set<number>([B.FLOWER_R, B.FLOWER_Y, B.LADDER, B.WHEAT_0, B.WHEAT_1, B.WHEAT_2]);
-export const TRANSPARENT = new Set<number>([
-  B.WATER, B.GLASS, B.FLOWER_R, B.FLOWER_Y, B.LADDER, B.WHEAT_0, B.WHEAT_1, B.WHEAT_2,
+// Little plants that only decorate the ground: flowers, mushrooms, tufts...
+// Never solid, drawn as crossing quads. (FLOWER_R / FLOWER_Y are the originals.)
+export const DECOR = new Set<number>([
+  B.FLOWER_R, B.FLOWER_Y, B.FLOWER_P, B.FLOWER_B, B.FLOWER_V,
+  B.MUSHROOM, B.LOLLIPOP, B.CACTUS, B.TUFT, B.CANDY_CANE,
 ]);
+// Every kind of tree fluff / trunk, for code that asks "is this a tree?".
+export const LEAF_BLOCKS = new Set<number>([B.LEAVES, B.LEAVES_PINK, B.LEAVES_BLUE, B.LEAVES_LAV]);
+export const LOG_BLOCKS = new Set<number>([B.LOG, B.LOG_CANDY]);
+
+// Non-solid decorative blocks rendered as crossing quads.
+export const CROSS = new Set<number>([...DECOR, B.LADDER, B.WHEAT_0, B.WHEAT_1, B.WHEAT_2]);
+export const TRANSPARENT = new Set<number>([B.WATER, B.GLASS, ...CROSS]);
 export const UNBREAKABLE = new Set<number>([B.BEDROCK, B.CHEST, B.BED]);
 // Non-solid but still climbable — the player's own physics checks this set
 // directly rather than SOLID, since a ladder must never block movement.
@@ -175,8 +225,11 @@ export function tileFor(id: number, face: number): number {
       return face === 3 ? T.SNOW : face === 2 ? T.DIRT : T.SNOW_SIDE;
     case B.LOG:
       return face === 2 || face === 3 ? T.LOG_TOP : T.LOG_SIDE;
+    case B.LOG_CANDY:
+      return face === 2 || face === 3 ? T.LOG_CANDY_TOP : T.LOG_CANDY_SIDE;
     case B.CHEST:
-      return face === 3 ? T.CHEST_TOP : face === 2 ? T.CHEST_TOP : T.CHEST_SIDE;
+      // the heart clasp shows on every side, so a chest is unmistakable from anywhere
+      return face === 3 ? T.CHEST_TOP : face === 2 ? T.CHEST_TOP : T.CHEST_FRONT;
     case B.FLOWER_R:
       return T.FLOWER_R;
     case B.FLOWER_Y:
@@ -226,6 +279,19 @@ const SIMPLE: Record<number, number> = {
   [B.EGG]: T.EGG,
   [B.MILK]: T.MILK,
   [B.WHEAT]: T.WHEAT,
+  [B.LEAVES_PINK]: T.LEAVES_PINK,
+  [B.LEAVES_BLUE]: T.LEAVES_BLUE,
+  [B.LEAVES_LAV]: T.LEAVES_LAV,
+  [B.FLOWER_R]: T.FLOWER_R,
+  [B.FLOWER_Y]: T.FLOWER_Y,
+  [B.FLOWER_P]: T.FLOWER_P,
+  [B.FLOWER_B]: T.FLOWER_B,
+  [B.FLOWER_V]: T.FLOWER_V,
+  [B.MUSHROOM]: T.MUSHROOM,
+  [B.LOLLIPOP]: T.LOLLIPOP,
+  [B.CACTUS]: T.CACTUS,
+  [B.TUFT]: T.TUFT,
+  [B.CANDY_CANE]: T.CANDY_CANE,
 };
 
 export function simpleTile(id: number): number | undefined {
@@ -266,6 +332,12 @@ export const DROPS: Partial<Record<number, [number, number]>> = {
   [B.WHEAT_2]: [B.WHEAT, 2],
   [B.WHEAT_0]: [B.SEED, 1],
   [B.WHEAT_1]: [B.SEED, 1],
+  // Coloured tree fluff and candy trunks give the classic blocks the hotbar
+  // can place, so nothing a child collects is ever stuck in the backpack.
+  [B.LEAVES_PINK]: [B.LEAVES, 1],
+  [B.LEAVES_BLUE]: [B.LEAVES, 1],
+  [B.LEAVES_LAV]: [B.LEAVES, 1],
+  [B.LOG_CANDY]: [B.LOG, 1],
 };
 
 export interface Recipe {

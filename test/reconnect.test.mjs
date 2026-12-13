@@ -6,6 +6,7 @@ import http from "node:http";
 import path from "node:path";
 import { suite, sleep, freePort, startServer, stopServer } from "./harness.mjs";
 import { launchChrome, newTab, findChrome } from "./cdp.mjs";
+import { openFriends } from "./gamelib.mjs";
 
 if (!findChrome()) {
   console.log("reconnect: skipped (no Chrome found — set CHROME=/path/to/chrome)\n");
@@ -53,7 +54,7 @@ try {
   await tab.reload(3000);
   t.ok("the game runs from a plain static host", (await tab.text()).includes("Play with a Friend"));
 
-  await tab.click("Play with a Friend");
+  await openFriends(tab);
   await tab.waitForText("Connected!", "the built-in server to be found", 20000);
   const used = await tab.evaluate(`localStorage.getItem('wc_net_last')`);
   t.ok("it finds the server this build belongs to, with nothing typed", used === `ws://127.0.0.1:${WS_PORT}/ws`, used);

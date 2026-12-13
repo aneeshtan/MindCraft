@@ -1,11 +1,16 @@
 import * as THREE from "three";
 import { World, SEA, H } from "./world";
-import { B, SOLID, UNBREAKABLE, CLIMBABLE, hotbarFor, BLOCK_NAME, DROPS, HUNGER_VALUE } from "./blocks";
-import { createMob, type MobKind, type MobParts } from "./mobs";
-import { createAvatar, type Avatar } from "./avatar";
 import {
-  makeMobTextures, makeSquareSkyTexture, makeCloudTexture, makeParticleTexture, makeGlowTexture, type MobTextures,
-} from "./textures";
+  B, SOLID, UNBREAKABLE, CLIMBABLE, DECOR, LEAF_BLOCKS, LOG_BLOCKS, hotbarFor, BLOCK_NAME, DROPS, HUNGER_VALUE,
+} from "./blocks";
+import { createMob, animateMob, pokeMob, cheerMob, poofAway, updateMobFx, type MobKind, type MobParts } from "./mobs";
+import { createAvatar, animateAvatar, type Avatar } from "./avatar";
+import { makeMobTextures, type MobTextures } from "./textures";
+import { Sky } from "./sky";
+import { isDark } from "./theme";
+import {
+  Particles, SugarRain, BlockCursor, HeldBlock, BlobShadows, Beacon, SHAPE, MODE, rgbOf, blockColor, type RGB,
+} from "./fx";
 import { sfx, speak } from "./audio";
 import { addPlaySeconds, playSecToday, loadStats, type Settings, DEFAULT_SETTINGS } from "./words";
 
@@ -100,23 +105,55 @@ interface Mob {
   giveT: number;
 }
 
-interface Particle {
+interface Rocket {
   pos: THREE.Vector3;
   vel: THREE.Vector3;
-  life: number;
-  maxLife: number;
-  color: THREE.Color;
-  grav: number;
+  fuse: number;
+  live: boolean;
 }
 
-const BLOCK_PARTICLE_COLOR: Record<number, string> = {
-  [B.GRASS]: "#5c9a3c", [B.DIRT]: "#8a5f3c", [B.STONE]: "#8a8a8a", [B.SAND]: "#d9cf9f",
-  [B.LOG]: "#6b4f2a", [B.LEAVES]: "#3e7a1f", [B.PLANK]: "#b08a4f", [B.COBBLE]: "#7d7d7d",
-  [B.GLASS]: "#cfeef4", [B.SNOW]: "#eef5fc", [B.BRICK]: "#96503f", [B.COAL]: "#3a3a40",
-  [B.IRON]: "#c9987a", [B.GOLDORE]: "#e8c93f", [B.GEM]: "#d65fd6", [B.GOLD]: "#f4c53d",
-  [B.FLOWER_R]: "#e04343", [B.FLOWER_Y]: "#ffd83d", [B.LAMP]: "#ffe98a", [B.CRYSTAL]: "#b06fe0",
-  [B.DIAMOND]: "#5fd6d6", [B.CHEST]: "#9a6b33", [B.LADDER]: "#6b4f2a",
-};
+// candy colours for sparkles, petals, butterflies and fireworks (raw sRGB)
+const C_WHITE = rgbOf("#ffffff");
+let C_CREAM = rgbOf("#fff8fc");
+const C_LEMON = rgbOf("#fff3a6");
+const C_SUN = rgbOf("#ffc857");
+let C_PINK = rgbOf("#ff9ecb");
+let C_HOT = rgbOf("#ff6fae");
+const C_SKY = rgbOf("#8fd3ff");
+const C_MINT = rgbOf("#9eecc4");
+let C_LAV = rgbOf("#c9b3ff");
+const C_PEACH = rgbOf("#ffc6a8");
+const C_FIREFLY = rgbOf("#f4ff9a");
+let PETALS: RGB[] = [C_PINK, C_CREAM, C_LAV, C_PEACH, C_HOT];
+const FLUTTER: RGB[] = [C_HOT, rgbOf("#4aa8ee"), C_SUN, rgbOf("#9b7bf0"), rgbOf("#36b884")];
+const FIREWORK: RGB[] = [C_HOT, C_SUN, rgbOf("#5cc4ff"), rgbOf("#a98bff"), rgbOf("#5fe6a8"), rgbOf("#ff8f6b"), rgbOf("#ffe45c")];
+const pick = <T,>(a: T[]): T => a[Math.floor(Math.random() * a.length)];
+
+/** Fresh worlds open on a rosy sunrise that brightens into morning within a minute. */
+const FRESH_DAY_FRAC = 0.03;
+/** The menu backdrop always shows this time of day, whatever the saved clock says. */
+const TITLE_DAY_FRAC = 0.085;
+/** Dark Blocks menu backdrop: dusk — the sun just gone, an orange horizon and the first stars. */
+const TITLE_DAY_FRAC_DARK = 0.51;
+// Dark Blocks effect colours
+const D_DUST = rgbOf("#b3a892");
+const D_MOTE = rgbOf("#e9e4d2");
+const D_RAINDROP = rgbOf("#b9d2f5");
+const D_ZOMBIE_DUST = rgbOf("#6fbf4a");
+const D_LEAVES: RGB[] = [rgbOf("#4f9a3a"), rgbOf("#3c7d2e"), rgbOf("#7fae3c"), rgbOf("#b98a3a")];
+
+/**
+ * Swap the candy effect colours for the Dark Blocks ones. Called from the
+ * Engine constructor (never at module load: the theme is not known yet then).
+ */
+function applyDarkPalette(): void {
+  C_CREAM = D_DUST; // footstep and landing dust
+  C_PINK = rgbOf("#ffd75e"); // gold, wherever candy used pink sparkles
+  C_HOT = rgbOf("#ff4d4d"); // hearts are red
+  C_LAV = rgbOf("#bcd7ff");
+  PETALS = D_LEAVES;
+}
+
 
 const DAY_LEN_DEFAULT = 20;
 const SAVE_KEY = "wc_world_v2";
@@ -169,7 +206,7 @@ export class Engine {
   private settings: Settings = { ...DEFAULT_SETTINGS };
 
   // time
-  private dayFrac = 0.03;
+  private dayFrac = FRESH_DAY_FRAC;
   private day = 1;
   private prevElev = 1;
   private sessionSec = 0;
@@ -179,18 +216,17 @@ export class Engine {
   private limitFired = false;
 
   // sky
-  private sun!: THREE.Sprite;
-  private moon!: THREE.Sprite;
-  private stars!: THREE.Points;
-  private starMat!: THREE.PointsMaterial;
+  private sky!: Sky;
   private hemi!: THREE.HemisphereLight;
   private sunLight!: THREE.DirectionalLight;
-  private clouds: THREE.Mesh[] = [];
   private fog: THREE.Fog;
-  private skyDay = new THREE.Color("#79b8e8");
-  private skyNight = new THREE.Color("#0a1026");
-  private skyDusk = new THREE.Color("#f2925a");
-  private skyCur = new THREE.Color();
+  /** the clock the sky is drawn at — eases toward dayFrac so time never snaps */
+  private viewFrac = TITLE_DAY_FRAC;
+  private rainbowT = 0;
+  private rainbowAmt = 0;
+  /** Dark Blocks skin (read once in the constructor; switching themes reloads) */
+  private dark = false;
+  private titleFrac = TITLE_DAY_FRAC;
 
   // entities
   private mobs: Mob[] = [];
@@ -199,7 +235,9 @@ export class Engine {
   private pet: Mob | null = null;
   private horse: Mob | null = null;
   private riding = false;
-  private chestGlow: THREE.Sprite;
+  private beacon = new Beacon();
+  private beaconOn = false;
+  private beaconSparkT = 0;
   private chestScanT = 0;
   private treasureTarget: THREE.Vector3 | null = null;
   private treasureT = 0;
@@ -218,14 +256,32 @@ export class Engine {
   private raining = false;
   private rainT = 0;
   private rainNext = 40;
-  private rain: THREE.Points | null = null;
-  private rainGeo: THREE.BufferGeometry | null = null;
+  private rain = new SugarRain();
 
   // effects
-  private particles: Particle[] = [];
-  private pGeo: THREE.BufferGeometry;
-  private pPoints: THREE.Points;
-  private rockets: { pos: THREE.Vector3; vel: THREE.Vector3; fuse: number }[] = [];
+  private fx = new Particles();
+  private cursor = new BlockCursor();
+  private held = new HeldBlock();
+  private shadows = new BlobShadows();
+  private rockets: Rocket[] = [];
+  private ambT = 0;
+  private flyT = 0;
+  private splashT = 0;
+  private pointScale = 600;
+  // camera feel
+  private bobAmp = 0;
+  private stepN = 0;
+  private landDip = 0;
+  private landVel = 0;
+  private stepOff = 0;
+  private eyeH = 1.62;
+  private fovCur = 75;
+  private titleCamY = 0;
+  // aimed block (written by castRay, no allocation)
+  private hitX = 0;
+  private hitY = 0;
+  private hitZ = 0;
+  private hitN: [number, number, number] = [0, 0, 0];
   private chunkMeshKeys = new Set<string>();
   private sceneChunks = new Map<string, import("./world").ChunkMeshes>();
   private traderCd = 6;
@@ -261,78 +317,76 @@ export class Engine {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
   };
+  private onChunk = (key: string, meshes: import("./world").ChunkMeshes | null) => {
+    // rebuilt or unloaded chunks both replace whatever is already in the
+    // scene for this key, so always clear the old meshes first.
+    const old = this.sceneChunks.get(key);
+    if (old) {
+      this.scene.remove(old.opaque);
+      if (old.cutout) this.scene.remove(old.cutout);
+      if (old.water) this.scene.remove(old.water);
+      this.sceneChunks.delete(key);
+    }
+    if (!meshes) {
+      this.chunkMeshKeys.delete(key);
+      return;
+    }
+    this.chunkMeshKeys.add(key);
+    this.sceneChunks.set(key, meshes);
+    this.scene.add(meshes.opaque);
+    if (meshes.cutout) this.scene.add(meshes.cutout);
+    if (meshes.water) this.scene.add(meshes.water);
+  };
   private onUnload = () => this.saveGame();
 
   constructor(canvas: HTMLCanvasElement, cb: EngineCallbacks) {
     this.canvas = canvas;
     this.cb = cb;
     this.isTouch = typeof window !== "undefined" && ("ontouchstart" in window || navigator.maxTouchPoints > 0);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
-    this.camera = new THREE.PerspectiveCamera(75, 1, 0.1, 600);
+    // MSAA smooths the block edges; the pixel-ratio cap (see applySettings)
+    // keeps the fill cost in check on big iPad screens.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NoToneMapping; // keep pastels exactly as painted
+    this.camera = new THREE.PerspectiveCamera(75, 1, 0.1, 520);
     this.camera.rotation.order = "YXZ";
-    this.fog = new THREE.Fog(this.skyDay.clone(), 40, 90);
+    this.dark = isDark();
+    if (this.dark) {
+      applyDarkPalette();
+      this.titleFrac = this.viewFrac = TITLE_DAY_FRAC_DARK;
+    }
+    this.fog = new THREE.Fog(this.dark ? 0xb7dbff : 0xffd2e6, 40, 90);
     this.scene.fog = this.fog;
+    this.scene.background = this.fog.color;
     this.tex = makeMobTextures();
     this.mobTex = this.tex;
     this.world = new World(this.seed);
-    this.pGeo = new THREE.BufferGeometry();
-    this.pGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(600 * 3), 3));
-    this.pGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(600 * 3), 3));
-    this.pPoints = new THREE.Points(
-      this.pGeo,
-      new THREE.PointsMaterial({ size: 0.22, map: makeParticleTexture(), vertexColors: true, transparent: true, depthWrite: false })
-    );
-    this.pPoints.frustumCulled = false;
-    this.chestGlow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: makeGlowTexture("rgba(255,216,61,0.9)"), transparent: true, depthWrite: false })
-    );
-    this.chestGlow.scale.set(2.6, 2.6, 1);
-    this.chestGlow.visible = false;
+    for (let i = 0; i < 10; i++) {
+      this.rockets.push({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), fuse: 0, live: false });
+    }
+    // dev-server only: lets screenshot scripts poke the clock and the weather
+    if (import.meta.env.DEV) (window as unknown as { __wcEngine?: Engine }).__wcEngine = this;
+  }
+
+  private pixelRatioFor(q: number): number {
+    const dpr = window.devicePixelRatio || 1;
+    return q === 0 ? Math.min(dpr, 1) : q === 1 ? Math.min(dpr, 1.5) : Math.min(dpr, 2);
   }
 
   // ---------------- lifecycle ----------------
   init(): void {
     const r = this.renderer;
-    r.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    r.setPixelRatio(this.pixelRatioFor(this.settings.quality));
     r.setSize(window.innerWidth, window.innerHeight);
 
-    this.hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6a7f5a, 1.0);
-    this.sunLight = new THREE.DirectionalLight(0xfff2d8, 1.1);
+    this.hemi = new THREE.HemisphereLight(0xf1f8ff, 0xe6cdf6, 2.2);
+    this.sunLight = new THREE.DirectionalLight(0xfff3dc, 1.5);
     this.scene.add(this.hemi, this.sunLight, this.sunLight.target);
+    this.sky = new Sky(this.scene);
+    this.scene.add(this.shadows.mesh, this.cursor.group, this.beacon.group, this.rain.points, this.fx.points);
+    this.scene.add(this.camera);
+    this.camera.add(this.held.group);
 
-    this.sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSquareSkyTexture("#ffd83d", "#fff0a0"), fog: false }));
-    this.sun.scale.set(26, 26, 1);
-    this.moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeSquareSkyTexture("#e8ecf2", "#c6ccd8"), fog: false }));
-    this.moon.scale.set(19, 19, 1);
-    this.scene.add(this.sun, this.moon);
-
-    const starPos: number[] = [];
-    for (let i = 0; i < 260; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const e = Math.random() * Math.PI * 0.48 + 0.05;
-      const R = 380;
-      starPos.push(Math.cos(a) * Math.cos(e) * R, Math.sin(e) * R, Math.sin(a) * Math.cos(e) * R);
-    }
-    const sg = new THREE.BufferGeometry();
-    sg.setAttribute("position", new THREE.Float32BufferAttribute(starPos, 3));
-    this.starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.7, sizeAttenuation: false, transparent: true, opacity: 0 });
-    this.stars = new THREE.Points(sg, this.starMat);
-    this.stars.frustumCulled = false;
-    this.scene.add(this.stars);
-
-    const cloudTex = makeCloudTexture();
-    for (let i = 0; i < 5; i++) {
-      const m = new THREE.Mesh(
-        new THREE.PlaneGeometry(110, 110),
-        new THREE.MeshBasicMaterial({ map: cloudTex, transparent: true, opacity: 0.5, depthWrite: false })
-      );
-      m.rotation.x = -Math.PI / 2;
-      m.position.set((i - 2) * 60, 54, (i % 2) * 50 - 25);
-      this.clouds.push(m);
-      this.scene.add(m);
-    }
-    this.scene.add(this.pPoints);
-    this.scene.add(this.chestGlow);
 
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
@@ -455,8 +509,7 @@ export class Engine {
 
   applySettings(s: Settings): void {
     this.settings = { ...s };
-    const q = s.quality;
-    this.renderer.setPixelRatio(q === 0 ? 1 : q === 1 ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(this.pixelRatioFor(s.quality));
   }
 
   applyUnlocks(claimed: string[]): void {
@@ -496,6 +549,7 @@ export class Engine {
 
   breakBlock(): void {
     if (this.dead || this.paused) return;
+    this.held.swingNow();
     // Attacking a nearby, faced mob always takes priority over mining — this must not
     // depend on the swing also landing on a block, otherwise a zombie chased across open
     // ground (nothing within reach behind it) can never actually be hit back.
@@ -528,10 +582,12 @@ export class Engine {
     const dropN = drop ? drop[1] : 1;
     this.inv[dropId] = (this.inv[dropId] ?? 0) + dropN;
     if (id === B.WHEAT_2 && Math.random() < 0.5) this.inv[B.SEED] = (this.inv[B.SEED] ?? 0) + 1;
-    if (id === B.LEAVES && Math.random() < 0.15) this.inv[B.APPLE] = (this.inv[B.APPLE] ?? 0) + 1;
+    if (LEAF_BLOCKS.has(id) && Math.random() < 0.15) this.inv[B.APPLE] = (this.inv[B.APPLE] ?? 0) + 1;
     this.blocksMined++;
     sfx.breakBlock();
-    this.burst(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 14, 3.2);
+    this.blockBits(hit.x, hit.y, hit.z, id, 14, 3.4);
+    this.fx.burst(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, C_WHITE, 3, 2.2, SHAPE.SPARKLE, 0.26);
+    this.cursor.pop(hit.x, hit.y, hit.z, 1);
   }
 
   /** Attack whatever mob (if any) is close and faced. Returns true if it hit something,
@@ -551,7 +607,9 @@ export class Engine {
         m.hp -= 1;
         m.vel.add(look.multiplyScalar(4)).setY(3);
         sfx.hitMob();
-        this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, "#b8e8a0", 8, 2.6);
+        pokeMob(m.group);
+        const blocky = m.group.userData.blocky === true; // Dark Blocks creature
+        this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, m.kind === "zombie" ? (blocky ? "#5faa4e" : "#b9f2d6") : blocky ? "#d6d2c8" : "#ffd3ea", 8, 2.6);
         if (m.hp <= 0) this.killMob(m, true);
         return true;
       }
@@ -561,6 +619,7 @@ export class Engine {
 
   useAction(): void {
     if (this.dead || this.paused) return;
+    this.held.swingNow();
     const hit = this.raycast(6);
     if (hit) {
       const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
@@ -575,7 +634,8 @@ export class Engine {
       const d = this.pet.group.position.distanceTo(this.pos);
       if (d < 2.2) {
         sfx.heart();
-        this.burst(this.pet.group.position.x, this.pet.group.position.y + 1, this.pet.group.position.z, "#ff8ab0", 10, 2.2);
+        cheerMob(this.pet.group);
+        this.fx.burst(this.pet.group.position.x, this.pet.group.position.y + 1, this.pet.group.position.z, C_HOT, 7, 2.2, SHAPE.HEART, 0.3);
         return;
       }
     }
@@ -637,7 +697,8 @@ export class Engine {
       this.inv[B.WHEAT] = wheat - 1;
       this.horse = m;
       sfx.heart();
-      this.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, "#ffe98a", 12, 2.6);
+      this.fx.burst(m.group.position.x, m.group.position.y + m.h * 0.8, m.group.position.z, C_HOT, 8, 2.6, SHAPE.HEART, 0.32);
+      this.fx.burst(m.group.position.x, m.group.position.y + m.h * 0.6, m.group.position.z, C_LEMON, 8, 2.6, SHAPE.SPARKLE, 0.26);
       this.cb.onToast("You tamed a horse!", "Tap it again to hop on and ride!", "award");
       this.cb.onHorseTamed?.();
       return;
@@ -662,7 +723,7 @@ export class Engine {
         const ty = hit.y + hit.n[1];
         const tz = hit.z + hit.n[2];
         const above = ty >= 1 && ty < H ? this.world.getBlockGen(tx, ty, tz) : -1;
-        if (above === B.AIR) {
+        if (above === B.AIR || DECOR.has(above)) {
           const seeds = this.inv[B.SEED] ?? 0;
           if (seeds <= 0) {
             this.cb.onToast("No seeds left", "Harvest ripe wheat to get more.", "info");
@@ -677,7 +738,8 @@ export class Engine {
           this.world.setBlock(tx, ty, tz, B.WHEAT_0);
           this.cb.onLocalBlock?.(tx, ty, tz, B.WHEAT_0);
           sfx.place();
-          this.burst(tx + 0.5, ty + 0.3, tz + 0.5, "#4c9128", 8, 2);
+          this.fx.burst(tx + 0.5, ty + 0.3, tz + 0.5, C_MINT, 8, 2);
+          this.fx.burst(tx + 0.5, ty + 0.4, tz + 0.5, C_LEMON, 3, 1.6, SHAPE.SPARKLE, 0.22);
           this.cb.onToast("Planted a seed!", "Come back later to see it grow.", "info");
           return;
         }
@@ -704,7 +766,7 @@ export class Engine {
     const tz = hit.z + hit.n[2];
     if (ty < 1 || ty >= H) return;
     const cur = this.world.getBlockGen(tx, ty, tz);
-    if (cur !== B.AIR && cur !== B.WATER && cur !== B.FLOWER_R && cur !== B.FLOWER_Y) return;
+    if (cur !== B.AIR && cur !== B.WATER && !DECOR.has(cur)) return;
     // don't place inside the player
     const px = Math.floor(this.pos.x);
     const pz = Math.floor(this.pos.z);
@@ -722,7 +784,36 @@ export class Engine {
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
     sfx.place();
-    this.burst(tx + 0.5, ty + 0.5, tz + 0.5, BLOCK_PARTICLE_COLOR[id] ?? "#888888", 6, 2);
+    this.held.swingNow();
+    this.blockBits(tx, ty, tz, id, 7, 2.2);
+    this.cursor.pop(tx, ty, tz, 0);
+  }
+
+  /** Dark Blocks: a small puff of green dust — e.g. where a zombie climbs out of the ground. */
+  spawnPuff(x: number, y: number, z: number, c: RGB = D_ZOMBIE_DUST, count = 9): void {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = 0.2 + Math.random() * 0.45;
+      this.fx.emit(
+        x + Math.cos(a) * r, y + 0.1 + Math.random() * 0.5, z + Math.sin(a) * r,
+        Math.cos(a) * 0.7, 0.9 + Math.random() * 1.1, Math.sin(a) * 0.7,
+        0.55 + Math.random() * 0.4, 0.13 + Math.random() * 0.08, c, SHAPE.SQUARE, MODE.POP, 2.5, 1.5, 0, 0, 0, 0.85
+      );
+    }
+  }
+
+  /** Round candy crumbs in the block's own colour. */
+  private blockBits(x: number, y: number, z: number, id: number, count: number, speed: number): void {
+    const c = blockColor(id, rgbOf("#c9b3ff"));
+    if (this.dark) {
+      // square pixel crumbs, in two shades of the block so they read as chips of it
+      const shade: RGB = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
+      const n = count >> 1;
+      this.fx.burst(x + 0.5, y + 0.5, z + 0.5, c, count - n, speed, SHAPE.SQUARE, 0.17);
+      this.fx.burst(x + 0.5, y + 0.5, z + 0.5, shade, n, speed, SHAPE.SQUARE, 0.14);
+      return;
+    }
+    this.fx.burst(x + 0.5, y + 0.5, z + 0.5, c, count, speed, SHAPE.DOT, 0.24);
   }
 
   openChestNow(key: string, x: number, y: number, z: number): void {
@@ -731,8 +822,12 @@ export class Engine {
     if (!this.applyingRemote) this.cb.onLocalChest?.(x, y, z);
     this.chestsOpenedSession++;
     sfx.chestOpen();
-    this.burst(x + 0.5, y + 0.8, z + 0.5, "#ffd83d", 26, 4.5);
-    this.burst(x + 0.5, y + 1.2, z + 0.5, "#ffffff", 12, 3);
+    // treasure! a fountain of stars, hearts and sparkles
+    this.fx.emit(x + 0.5, y + 0.9, z + 0.5, 0, 0.4, 0, 0.5, 3.6, C_LEMON, SHAPE.GLOW, MODE.PUFF, 0, 0, 0.7);
+    this.fx.burst(x + 0.5, y + 0.8, z + 0.5, C_SUN, 14, 5, SHAPE.STAR, 0.34);
+    this.fx.burst(x + 0.5, y + 0.9, z + 0.5, C_HOT, 9, 4.2, SHAPE.HEART, 0.3);
+    this.fx.burst(x + 0.5, y + 1.1, z + 0.5, C_WHITE, 12, 3.6, SHAPE.SPARKLE, 0.28);
+    this.fx.burst(x + 0.5, y + 0.8, z + 0.5, C_LAV, 8, 3.2);
     this.launchFireworks(2);
     if (!this.applyingRemote) this.rollTreasureMap();
   }
@@ -742,25 +837,41 @@ export class Engine {
     for (const [id, n] of needs) this.inv[id] = (this.inv[id] ?? 0) - n;
     this.inv[gives[0]] = (this.inv[gives[0]] ?? 0) + gives[1];
     sfx.ding();
-    this.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, "#ffe98a", 10, 2.4);
+    this.fx.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, C_LEMON, 8, 2.4, SHAPE.SPARKLE, 0.26);
+    this.fx.burst(this.pos.x, this.pos.y + 1.4, this.pos.z, C_PINK, 5, 2, SHAPE.STAR, 0.24);
     return true;
   }
 
   sparkleAt(x: number, y: number, z: number): void {
     sfx.sparkle();
-    this.burst(x, y, z, "#ffe98a", 18, 3.6);
-    this.burst(x, y + 0.4, z, "#ffffff", 8, 2.4);
+    this.fx.burst(x, y, z, C_LEMON, 12, 3.6, SHAPE.SPARKLE, 0.3);
+    this.fx.burst(x, y, z, C_PINK, 6, 3, SHAPE.STAR, 0.26);
+    this.fx.burst(x, y + 0.4, z, C_WHITE, 8, 2.4);
   }
 
   launchFireworks(n: number): void {
     for (let i = 0; i < n; i++) {
-      this.rockets.push({
-        pos: new THREE.Vector3(this.pos.x + (Math.random() - 0.5) * 10, this.pos.y + 1, this.pos.z + (Math.random() - 0.5) * 10),
-        vel: new THREE.Vector3((Math.random() - 0.5) * 2, 13 + Math.random() * 4, (Math.random() - 0.5) * 2),
-        fuse: 0.9 + Math.random() * 0.4,
-      });
+      this.spawnRocket(
+        this.pos.x + (Math.random() - 0.5) * 10, this.pos.y + 1, this.pos.z + (Math.random() - 0.5) * 10,
+        13 + Math.random() * 4, 0.9 + Math.random() * 0.4
+      );
     }
     sfx.rocket();
+  }
+
+  private spawnRocket(x: number, y: number, z: number, vy: number, fuse: number): void {
+    let rk = this.rockets[0];
+    for (const r of this.rockets) {
+      if (!r.live) {
+        rk = r;
+        break;
+      }
+      if (r.fuse < rk.fuse) rk = r;
+    }
+    rk.live = true;
+    rk.pos.set(x, y, z);
+    rk.vel.set((Math.random() - 0.5) * 2, vy, (Math.random() - 0.5) * 2);
+    rk.fuse = fuse;
   }
 
   // ---------------- saves ----------------
@@ -845,7 +956,7 @@ export class Engine {
     this.clearWorldScene();
     this.seed = seed;
     this.world = new World(seed);
-    this.dayFrac = 0.03;
+    this.dayFrac = FRESH_DAY_FRAC;
     this.day = 1;
     this.hearts = 10;
     this.hunger = 10;
@@ -864,7 +975,33 @@ export class Engine {
   private resetPlayer(): void {
     let bx = 8;
     let bz = 8;
-    outer: for (let r = 0; r < 12; r++) {
+    let found = false;
+    // First choice: wake up on soft grass, among the flowers and candy trees,
+    // rather than on a bare beach. Rings are walked outward so the spot stays
+    // as close to the world's origin as it can be (and the same for everyone
+    // who shares the seed).
+    for (const [soil, reach] of [[B.GRASS, 72], [B.SNOW, 40]] as const) {
+      meadow: for (let r = 0; r <= reach; r += 4) {
+        for (let dx = -r; dx <= r; dx += 4) {
+          for (let dz = -r; dz <= r; dz += 4) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+            const x = 8 + dx;
+            const z = 8 + dz;
+            const sy = this.world.surfaceY(x, z);
+            if (sy <= SEA + 1 || this.world.getBlockGen(x, sy, z) !== soil) continue;
+            const above = this.world.getBlockGen(x, sy + 1, z);
+            if (above !== B.AIR && !DECOR.has(above)) continue;
+            if (this.world.getBlockGen(x, sy + 2, z) !== B.AIR) continue;
+            bx = x;
+            bz = z;
+            found = true;
+            break meadow;
+          }
+        }
+      }
+      if (found) break;
+    }
+    outer: for (let r = 0; !found && r < 12; r++) {
       for (let dx = -r; dx <= r; dx++) {
         for (let dz = -r; dz <= r; dz++) {
           const x = 8 + dx;
@@ -915,43 +1052,66 @@ export class Engine {
   }
 
   private raycast(maxDist: number): { x: number; y: number; z: number; n: [number, number, number] } | null {
-    const o = this.pos.clone().add(new THREE.Vector3(0, 1.62, 0));
-    const d = this.lookDir();
-    let x = Math.floor(o.x);
-    let y = Math.floor(o.y);
-    let z = Math.floor(o.z);
-    const stepX = d.x > 0 ? 1 : -1;
-    const stepY = d.y > 0 ? 1 : -1;
-    const stepZ = d.z > 0 ? 1 : -1;
-    const tDX = Math.abs(1 / d.x);
-    const tDY = Math.abs(1 / d.y);
-    const tDZ = Math.abs(1 / d.z);
-    let tMX = tDX === Infinity ? Infinity : (stepX > 0 ? x + 1 - o.x : o.x - x) * tDX;
-    let tMY = tDY === Infinity ? Infinity : (stepY > 0 ? y + 1 - o.y : o.y - y) * tDY;
-    let tMZ = tDZ === Infinity ? Infinity : (stepZ > 0 ? z + 1 - o.z : o.z - z) * tDZ;
-    let n: [number, number, number] = [0, 0, 0];
+    if (!this.castRay(maxDist)) return null;
+    return { x: this.hitX, y: this.hitY, z: this.hitZ, n: [this.hitN[0], this.hitN[1], this.hitN[2]] };
+  }
+
+  /** Voxel walk along the look direction; fills hitX/Y/Z + hitN. Allocation-free, so it can run every frame. */
+  private castRay(maxDist: number): boolean {
+    const ox = this.pos.x;
+    const oy = this.pos.y + 1.62;
+    const oz = this.pos.z;
+    const cp = Math.cos(this.pitch);
+    const dx = -Math.sin(this.yaw) * cp;
+    const dy = Math.sin(this.pitch);
+    const dz = -Math.cos(this.yaw) * cp;
+    let x = Math.floor(ox);
+    let y = Math.floor(oy);
+    let z = Math.floor(oz);
+    const stepX = dx > 0 ? 1 : -1;
+    const stepY = dy > 0 ? 1 : -1;
+    const stepZ = dz > 0 ? 1 : -1;
+    const tDX = Math.abs(1 / dx);
+    const tDY = Math.abs(1 / dy);
+    const tDZ = Math.abs(1 / dz);
+    let tMX = tDX === Infinity ? Infinity : (stepX > 0 ? x + 1 - ox : ox - x) * tDX;
+    let tMY = tDY === Infinity ? Infinity : (stepY > 0 ? y + 1 - oy : oy - y) * tDY;
+    let tMZ = tDZ === Infinity ? Infinity : (stepZ > 0 ? z + 1 - oz : oz - z) * tDZ;
+    const n = this.hitN;
+    n[0] = n[1] = n[2] = 0;
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && id !== B.FLOWER_R && id !== B.FLOWER_Y) return { x, y, z, n };
+      if (id !== B.AIR && id !== B.WATER && !DECOR.has(id)) {
+        this.hitX = x;
+        this.hitY = y;
+        this.hitZ = z;
+        return true;
+      }
       if (tMX < tMY && tMX < tMZ) {
         x += stepX;
         t = tMX;
         tMX += tDX;
-        n = [-stepX, 0, 0];
+        n[0] = -stepX;
+        n[1] = 0;
+        n[2] = 0;
       } else if (tMY < tMZ) {
         y += stepY;
         t = tMY;
         tMY += tDY;
-        n = [0, -stepY, 0];
+        n[0] = 0;
+        n[1] = -stepY;
+        n[2] = 0;
       } else {
         z += stepZ;
         t = tMZ;
         tMZ += tDZ;
-        n = [0, 0, -stepZ];
+        n[0] = 0;
+        n[1] = 0;
+        n[2] = -stepZ;
       }
     }
-    return null;
+    return false;
   }
 
   // ---------------- physics ----------------
@@ -1067,6 +1227,7 @@ export class Engine {
     if (this.pet) return;
     const p = this.addMob("bunny", this.pos.x + 2, this.pos.y + 1, this.pos.z + 2);
     this.pet = p;
+    cheerMob(p.group);
     this.cb.onToast("Bunny Buddy", "Your new friend hops along with you!", "award");
   }
 
@@ -1078,9 +1239,12 @@ export class Engine {
 
   private killMob(m: Mob, byPlayer: boolean): void {
     const p = m.group.position;
-    this.burst(p.x, p.y + m.h * 0.5, p.z, m.kind === "zombie" ? "#7ac96a" : "#f2f2f2", 16, 3.4);
-    this.burst(p.x, p.y + m.h * 0.7, p.z, "#ffffff", 8, 2.2);
-    this.scene.remove(m.group);
+    if (m.group.userData.blocky !== true) {
+      this.burst(p.x, p.y + m.h * 0.5, p.z, m.kind === "zombie" ? "#b9f2d6" : "#ffd3ea", 12, 3.4);
+      this.burst(p.x, p.y + m.h * 0.7, p.z, "#ffffff", 8, 2.2);
+    }
+    // candy: pops and shrinks into pastel puffs; Dark Blocks: crumbles into square dust
+    poofAway(m.group, this.scene);
     this.mobs = this.mobs.filter((x) => x !== m);
     if (m.kind === "zombie") {
       sfx.zombieDie();
@@ -1098,6 +1262,7 @@ export class Engine {
   private updateMobs(dt: number, dayT: number): void {
     const friendly = this.settings.friendly;
     const zombiesOn = this.settings.zombies;
+    updateMobFx(this.scene, dt);
 
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -1123,7 +1288,7 @@ export class Engine {
       // daytime burning for zombies (they poof away, no scary bits)
       if (m.kind === "zombie" && dayT > 0.65) {
         m.burnT += dt;
-        if (Math.random() < dt * 14) this.burst(p.x, p.y + m.h * 0.8, p.z, "#ffb347", 2, 1.6);
+        if (Math.random() < dt * 14) this.burst(p.x, p.y + m.h * 0.8, p.z, m.group.userData.blocky === true ? "#9aa09a" : "#fff3a6", 2, 1.6);
         if (m.burnT > 2.2) {
           this.killMob(m, false);
           continue;
@@ -1141,6 +1306,15 @@ export class Engine {
           if (distP < 22) sfx.groan();
         }
         const chase = distP < 18;
+        // Dark Blocks zombies groan and lurch the moment they notice you (purely cosmetic)
+        const zud = m.group.userData as { blocky?: boolean; chasing?: boolean };
+        if (zud.blocky) {
+          if (chase && !zud.chasing) {
+            sfx.groan();
+            m.groanT = 5 + Math.random() * 6;
+          }
+          zud.chasing = chase;
+        }
         const speed = friendly ? 1.5 : 2.3;
         if (chase) {
           const d = new THREE.Vector3(this.pos.x - p.x, 0, this.pos.z - p.z).normalize();
@@ -1216,8 +1390,9 @@ export class Engine {
         // ridden: snapped directly under the player each frame, no independent physics
         const back = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)).multiplyScalar(0.2);
         p.set(this.pos.x + back.x, this.pos.y, this.pos.z + back.z);
-        m.group.rotation.y = this.yaw;
         m.vel.set(0, 0, 0);
+        // model faces +Z and the camera looks down -Z: half a turn puts the pony's head in front of the rider
+        animateMob(m.group, dt, false, this.yaw + Math.PI, this.pos.x, this.pos.y, this.pos.z, { riding: true });
         continue;
       } else if (m.kind === "horse" && m === this.horse) {
         // tamed but on foot: follows like the bunny, never despawns
@@ -1285,15 +1460,8 @@ export class Engine {
         continue;
       }
 
-      // animate limbs
-      const swing = m.moving || m.kind === "zombie" ? Math.sin(performance.now() * 0.008 + p.x) * 0.55 : 0;
-      if (m.parts.legL) m.parts.legL.rotation.x = swing;
-      if (m.parts.legR) m.parts.legR.rotation.x = -swing;
-      if (m.kind !== "zombie") {
-        if (m.parts.armL) m.parts.armL.rotation.z = swing * 0.5;
-        if (m.parts.armR) m.parts.armR.rotation.z = -swing * 0.5;
-      }
-      m.group.rotation.y = m.dir;
+      // animate (walk cycle, breathing, blinking, head turns… all visual, see mobs.ts)
+      animateMob(m.group, dt, m.moving, m.dir, this.pos.x, this.pos.y, this.pos.z, m === this.pet ? { pet: true } : undefined);
       void friendly;
     }
   }
@@ -1317,6 +1485,8 @@ export class Engine {
       const below = this.world.getBlockGen(x, sy, z);
       if (kind === "zombie" || below === B.GRASS || below === B.SNOW) {
         this.addMob(kind, x + 0.5, sy + 1.1, z + 0.5);
+        // Dark Blocks zombies climb out of the ground in a puff of green dust
+        if (kind === "zombie" && isDark()) this.spawnPuff(x + 0.5, sy + 1, z + 0.5);
         return;
       }
     }
@@ -1345,73 +1515,44 @@ export class Engine {
 
   // ---------------- particles / fireworks ----------------
   private burst(x: number, y: number, z: number, color: string, count: number, speed: number): void {
-    const c = new THREE.Color(color);
-    for (let i = 0; i < count; i++) {
-      if (this.particles.length >= 580) this.particles.shift();
-      this.particles.push({
-        pos: new THREE.Vector3(x, y, z),
-        vel: new THREE.Vector3((Math.random() - 0.5) * speed, Math.random() * speed * 0.9, (Math.random() - 0.5) * speed),
-        life: 0.7 + Math.random() * 0.5,
-        maxLife: 1.1,
-        color: c,
-        grav: 9,
-      });
-    }
+    this.fx.burst(x, y, z, rgbOf(color), count, speed);
   }
 
   private updateParticles(dt: number): void {
-    for (const p of Array.from(this.particles)) {
-      p.life -= dt;
-      if (p.life <= 0) {
-        this.particles = this.particles.filter((x) => x !== p);
-        continue;
-      }
-      p.vel.y -= p.grav * dt;
-      p.pos.addScaledVector(p.vel, dt);
-    }
-    const posAttr = this.pGeo.getAttribute("position") as THREE.BufferAttribute;
-    const colAttr = this.pGeo.getAttribute("color") as THREE.BufferAttribute;
-    for (let i = 0; i < 600; i++) {
-      const p = this.particles[i];
-      if (p) {
-        posAttr.setXYZ(i, p.pos.x, p.pos.y, p.pos.z);
-        const a = Math.min(1, p.life / 0.4);
-        colAttr.setXYZ(i, p.color.r * a, p.color.g * a, p.color.b * a);
-      } else {
-        posAttr.setXYZ(i, 0, -1000, 0);
-        colAttr.setXYZ(i, 0, 0, 0);
-      }
-    }
-    posAttr.needsUpdate = true;
-    colAttr.needsUpdate = true;
-
-    // fireworks rockets
-    for (const rk of Array.from(this.rockets)) {
+    // fireworks rockets: a sparkly tail, then a round two-colour bloom
+    for (const rk of this.rockets) {
+      if (!rk.live) continue;
       rk.fuse -= dt;
       rk.vel.y -= 4 * dt;
       rk.pos.addScaledVector(rk.vel, dt);
-      if (rk.fuse <= 0) {
-        const cols = ["#ff5a5a", "#ffd83d", "#6ee7ff", "#b892ff", "#7dff8a"];
-        const c = cols[Math.floor(Math.random() * cols.length)];
-        const cc = new THREE.Color(c);
-        for (let i = 0; i < 36; i++) {
-          if (this.particles.length >= 580) this.particles.shift();
-          const a = Math.random() * Math.PI * 2;
-          const e = (Math.random() - 0.5) * Math.PI;
-          const sp = 5 + Math.random() * 4;
-          this.particles.push({
-            pos: rk.pos.clone(),
-            vel: new THREE.Vector3(Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp, Math.sin(a) * Math.cos(e) * sp),
-            life: 0.9 + Math.random() * 0.5,
-            maxLife: 1.3,
-            color: cc,
-            grav: 4,
-          });
-        }
-        sfx.crackle();
-        this.rockets = this.rockets.filter((x) => x !== rk);
+      this.fx.emit(
+        rk.pos.x, rk.pos.y, rk.pos.z, (Math.random() - 0.5) * 0.8, -1, (Math.random() - 0.5) * 0.8,
+        0.45, 0.22, Math.random() < 0.5 ? C_LEMON : C_WHITE, SHAPE.SPARKLE, MODE.POP, 1, 0, 0.6, 0.6
+      );
+      if (rk.fuse > 0) continue;
+      rk.live = false;
+      const c1 = pick(FIREWORK);
+      let c2 = pick(FIREWORK);
+      if (c2 === c1) c2 = C_WHITE;
+      const { x, y, z } = rk.pos;
+      this.fx.emit(x, y, z, 0, 0, 0, 0.45, 7, c1, SHAPE.GLOW, MODE.PUFF, 0, 0, 0.8, 0, 0, 0.8);
+      for (let i = 0; i < 44; i++) {
+        // even points on a sphere so the bloom reads as round
+        const u = (i + 0.5) / 44;
+        const e = Math.acos(1 - 2 * u);
+        const a = i * 2.39996 + Math.random() * 0.2;
+        const ring = i % 3 === 0;
+        const sp = ring ? 4.2 : 7.2 + Math.random() * 0.8;
+        this.fx.emit(
+          x, y, z, Math.sin(e) * Math.cos(a) * sp, Math.cos(e) * sp, Math.sin(e) * Math.sin(a) * sp,
+          1.0 + Math.random() * 0.55, ring ? 0.46 : 0.4, ring ? c2 : c1,
+          ring ? SHAPE.STAR : i % 3 === 1 ? SHAPE.SPARKLE : SHAPE.DOT, MODE.POP,
+          2.6, 1.7, 0.35, 0.7, (Math.random() - 0.5) * 5
+        );
       }
+      sfx.crackle();
     }
+    this.fx.update(dt, this.pointScale);
   }
 
   // ---------------- weather ----------------
@@ -1431,40 +1572,147 @@ export class Engine {
       if (this.rainT <= 0) {
         this.raining = false;
         this.rainNext = 120 + Math.random() * 120;
+        // every shower leaves a rainbow behind (Dark Blocks: only now and then)
+        if (!this.dark || Math.random() < 0.35) this.rainbowT = 55;
       }
     }
-    if (this.raining && !this.rain) {
-      const n = 380;
-      const arr = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) {
-        arr[i * 3] = (Math.random() - 0.5) * 30;
-        arr[i * 3 + 1] = Math.random() * 18;
-        arr[i * 3 + 2] = (Math.random() - 0.5) * 30;
+    if (this.raining) {
+      // little sugar splashes where the sprinkles land
+      this.splashT += dt * 16;
+      while (this.splashT >= 1) {
+        this.splashT -= 1;
+        const x = this.pos.x + (Math.random() - 0.5) * 18;
+        const z = this.pos.z + (Math.random() - 0.5) * 18;
+        const y = this.groundBelow(x, this.pos.y + 6, z, 12);
+        if (y === null) continue;
+        if (this.dark) {
+          // a tiny square splash where a drop lands
+          this.fx.emit(
+            x, y + 0.06, z, (Math.random() - 0.5) * 0.9, 1.4 + Math.random() * 0.8, (Math.random() - 0.5) * 0.9,
+            0.28, 0.07, D_RAINDROP, SHAPE.SQUARE, MODE.POP, 9, 0, 0, 0, 0, 0.8
+          );
+          continue;
+        }
+        this.fx.emit(
+          x, y + 0.08, z, (Math.random() - 0.5) * 0.8, 1.2 + Math.random(), (Math.random() - 0.5) * 0.8,
+          0.4, 0.14, Math.random() < 0.5 ? C_WHITE : pick(PETALS), SHAPE.SPARKLE, MODE.POP, 6, 0, 0.3
+        );
       }
-      this.rainGeo = new THREE.BufferGeometry();
-      this.rainGeo.setAttribute("position", new THREE.BufferAttribute(arr, 3));
-      this.rain = new THREE.Points(
-        this.rainGeo,
-        new THREE.PointsMaterial({ color: 0xa8c8f0, size: 0.09, transparent: true, opacity: 0.75 })
+    }
+  }
+
+  /** Top of the first solid block at or below y (loaded chunks only), or null. */
+  private groundBelow(x: number, y: number, z: number, maxDrop: number): number | null {
+    const bx = Math.floor(x);
+    const bz = Math.floor(z);
+    let by = Math.floor(y);
+    for (let i = 0; i <= maxDrop && by >= 0; i++, by--) {
+      if (SOLID[this.world.getBlock(bx, by, bz)] === true) return by + 1;
+    }
+    return null;
+  }
+
+  /**
+   * Ambient bits drift slowly, so one born right at the lens would sit there
+   * filling the screen as a giant blob. Keep a small bubble around the camera.
+   */
+  private nearCamera(x: number, z: number): boolean {
+    const c = this.camera.position;
+    return Math.hypot(x - c.x, z - c.z) < 3;
+  }
+
+  /** Drifting petals, pollen, bubbles and butterflies by day; fireflies at night. */
+  private updateAmbient(dt: number, dayT: number, nightT: number): void {
+    const fx = this.fx;
+    if (!fx.hasRoom(260)) return;
+    const q = this.settings.quality === 0 ? 0.55 : 1;
+    const px = this.pos.x;
+    const py = this.pos.y;
+    const pz = this.pos.z;
+    // scatter them around a spot a few steps ahead of the camera, so most of
+    // them drift through the view instead of behind the player's back
+    const me = this.camera.matrixWorld.elements;
+    const fl = Math.hypot(me[8], me[10]) || 1;
+    const ax = this.camera.position.x - (me[8] / fl) * 8;
+    const az = this.camera.position.z - (me[10] / fl) * 8;
+    if (this.dark) {
+      // Dark Blocks: a few dust motes and the odd falling leaf by day, fireflies by night
+      this.ambT += dt * q * (2.2 * dayT * (this.raining ? 0 : 1) + 7 * nightT * (this.raining ? 0.3 : 1));
+      while (this.ambT >= 1) {
+        this.ambT -= 1;
+        const x = ax + (Math.random() - 0.5) * 24;
+        const z = az + (Math.random() - 0.5) * 24;
+        if (this.nearCamera(x, z)) continue;
+        if (Math.random() < nightT) {
+          fx.emit(
+            x, py + 0.3 + Math.random() * 3.2, z, (Math.random() - 0.5) * 0.5, 0.1, (Math.random() - 0.5) * 0.5,
+            3.5 + Math.random() * 3, 0.17 + Math.random() * 0.08, C_FIREFLY, SHAPE.GLOW, MODE.FLOAT, 0, 0.4, 0.75, 0.7
+          );
+        } else if (Math.random() < 0.7) {
+          fx.emit(
+            x, py + 0.4 + Math.random() * 5, z, 0.2, -0.03, 0.08, 5 + Math.random() * 3, 0.045 + Math.random() * 0.03,
+            D_MOTE, SHAPE.SQUARE, MODE.FLOAT, 0, 0.3, 0, 0, 0, 0.55
+          );
+        } else {
+          fx.emit(
+            x, py + 3 + Math.random() * 5, z, 0.5, -0.4, 0.2, 6 + Math.random() * 3, 0.16 + Math.random() * 0.08,
+            pick(D_LEAVES), SHAPE.LEAF, MODE.FLOAT, 0.12, 0.25, 0, 0, (Math.random() - 0.5) * 3, 0.95
+          );
+        }
+      }
+      return;
+    }
+    this.ambT += dt * q * (11 * dayT + 10 * nightT);
+    while (this.ambT >= 1) {
+      this.ambT -= 1;
+      const x = ax + (Math.random() - 0.5) * 24;
+      const z = az + (Math.random() - 0.5) * 24;
+      if (this.nearCamera(x, z)) continue;
+      if (Math.random() < nightT) {
+        // fireflies: warm little lanterns bobbing near the ground
+        fx.emit(
+          x, py + 0.3 + Math.random() * 3.8, z, (Math.random() - 0.5) * 0.5, 0.1, (Math.random() - 0.5) * 0.5,
+          3.5 + Math.random() * 3, 0.3 + Math.random() * 0.14, C_FIREFLY, SHAPE.GLOW, MODE.FLOAT, 0, 0.4, 0.75, 0.7
+        );
+        continue;
+      }
+      const y = py + 0.4 + Math.random() * 7.5;
+      const r = Math.random();
+      if (r < 0.42) {
+        fx.emit(
+          x, y, z, 0.25, -0.05, 0.1, 5 + Math.random() * 3, 0.11 + Math.random() * 0.07,
+          Math.random() < 0.5 ? C_LEMON : C_WHITE, SHAPE.DOT, MODE.FLOAT, 0, 0.3, 0.2, 0, 0, 0.85
+        );
+      } else if (r < 0.78) {
+        fx.emit(
+          x, y + 1.5, z, 0.5, -0.35, 0.2, 6 + Math.random() * 3, 0.2 + Math.random() * 0.14,
+          pick(PETALS), SHAPE.PETAL, MODE.FLOAT, 0.12, 0.25, 0, 0, (Math.random() - 0.5) * 3, 0.95
+        );
+      } else if (r < 0.92) {
+        fx.emit(
+          x, y, z, 0, 0.05, 0, 3 + Math.random() * 2, 0.24 + Math.random() * 0.14,
+          Math.random() < 0.5 ? C_WHITE : C_LEMON, SHAPE.SPARKLE, MODE.FLOAT, 0, 0.4, 0.5, 0.85
+        );
+      } else {
+        fx.emit(
+          x, py + 0.3 + Math.random() * 2, z, 0, 0.45, 0, 5 + Math.random() * 3, 0.22 + Math.random() * 0.14,
+          Math.random() < 0.5 ? C_SKY : C_PINK, SHAPE.BUBBLE, MODE.FLOAT, -0.05, 0.3, 0.15, 0, 0, 0.8
+        );
+      }
+    }
+    // butterflies keep the player company in daylight
+    this.flyT += dt * q * 0.5 * dayT * (this.raining ? 0.2 : 1);
+    while (this.flyT >= 1) {
+      this.flyT -= 1;
+      const a = Math.random() * Math.PI * 2;
+      const d = 2 + Math.random() * 8;
+      const x = ax + Math.cos(a) * d;
+      const z = az + Math.sin(a) * d;
+      const g = this.groundBelow(x, py + 5, z, 10);
+      fx.emit(
+        x, (g ?? py) + 0.8 + Math.random() * 1.6, z, 0, 0, 0, 9 + Math.random() * 5, 0.36 + Math.random() * 0.12,
+        pick(FLUTTER), SHAPE.BUTTERFLY, MODE.FLUTTER
       );
-      this.rain.frustumCulled = false;
-      this.scene.add(this.rain);
-    }
-    if (!this.raining && this.rain) {
-      this.scene.remove(this.rain);
-      this.rainGeo?.dispose();
-      this.rain = null;
-      this.rainGeo = null;
-    }
-    if (this.rain && this.rainGeo) {
-      const attr = this.rainGeo.getAttribute("position") as THREE.BufferAttribute;
-      for (let i = 0; i < attr.count; i++) {
-        let y = attr.getY(i) - 26 * dt;
-        if (y < -1) y = 17 + Math.random() * 2;
-        attr.setY(i, y);
-      }
-      attr.needsUpdate = true;
-      this.rain.position.set(this.pos.x, this.pos.y + 2, this.pos.z);
     }
   }
 
@@ -1519,12 +1767,12 @@ export class Engine {
       for (let dz = -3; dz <= 3; dz++)
         for (let dy = -2; dy <= 3; dy++) {
           const id = this.world.getBlock(px + dx, py + dy, pz + dz);
-          if (id === B.LOG || id === B.LEAVES) {
+          if (LOG_BLOCKS.has(id) || LEAF_BLOCKS.has(id)) {
             found.add("tree");
-            if (id === B.LOG) found.add("wood");
-            if (id === B.LEAVES) found.add("leaf");
+            if (LOG_BLOCKS.has(id)) found.add("wood");
+            else found.add("leaf");
           } else if (id === B.WATER) found.add("water");
-          else if (id === B.FLOWER_R || id === B.FLOWER_Y) found.add("flower");
+          else if (id === B.FLOWER_R || id === B.FLOWER_Y || id === B.FLOWER_P || id === B.FLOWER_B || id === B.FLOWER_V) found.add("flower");
           else if (id === B.STONE || id === B.COBBLE) found.add("rock");
           else if (id === B.SAND) found.add("sand");
           else if (id === B.GRASS) found.add("grass");
@@ -1618,17 +1866,29 @@ export class Engine {
       const hunting = this.treasureT > 0;
       const best = this.findNearestChest(hunting ? 30 : 10);
       if (best) {
-        this.chestGlow.visible = best.distanceTo(this.pos) < 26;
-        this.chestGlow.position.copy(best);
+        this.beaconOn = best.distanceTo(this.pos) < 26;
+        this.beacon.group.position.copy(best);
         if (hunting) this.treasureTarget = best;
       } else {
-        this.chestGlow.visible = false;
+        this.beaconOn = false;
         if (hunting) this.treasureTarget = null;
       }
     }
-    if (this.chestGlow.visible) {
-      const s = 2.3 + Math.sin(performance.now() * 0.004) * 0.5;
-      this.chestGlow.scale.set(s, s, 1);
+    this.beacon.update(dt, this.beaconOn);
+    if (this.beaconOn) {
+      // a slow fountain of sparkles says "treasure here!"
+      this.beaconSparkT += dt * 5;
+      while (this.beaconSparkT >= 1) {
+        this.beaconSparkT -= 1;
+        const p = this.beacon.group.position;
+        const a = Math.random() * Math.PI * 2;
+        const r = 0.35 + Math.random() * 0.55;
+        this.fx.emit(
+          p.x + Math.cos(a) * r, p.y - 0.6 + Math.random() * 0.5, p.z + Math.sin(a) * r, 0, 0.9 + Math.random() * 0.7, 0,
+          1.3 + Math.random() * 0.6, 0.2 + Math.random() * 0.1, Math.random() < 0.6 ? C_LEMON : C_PINK,
+          Math.random() < 0.3 ? SHAPE.STAR : SHAPE.SPARKLE, MODE.FLOAT, 0, 0.3, 0.4, 0.6
+        );
+      }
     }
   }
 
@@ -1647,6 +1907,8 @@ export class Engine {
         this.dayFrac -= 1;
         this.day++;
         this.cb.onNewDay(this.day);
+        // some mornings simply start with a rainbow
+        if (!this.dark && !this.raining && Math.random() < 0.4) this.rainbowT = 85;
       }
       if (this.prevElev > 0.06 && elev <= 0.06) {
         this.cb.onSunset();
@@ -1746,7 +2008,20 @@ export class Engine {
         }
         if (this.inWater && fell > 2) {
           sfx.splash();
-          this.burst(this.pos.x, this.pos.y + 0.4, this.pos.z, "#6b98e8", 12, 3);
+          this.fx.burst(this.pos.x, this.pos.y + 0.4, this.pos.z, C_SKY, 10, 3.2);
+          this.fx.burst(this.pos.x, this.pos.y + 0.5, this.pos.z, C_WHITE, 6, 2.6, SHAPE.BUBBLE, 0.26);
+        } else if (fell > 0.7) {
+          // soft landing: the camera dips and a ring of dust puffs out
+          this.landVel -= Math.min(2.6, 0.5 + fell * 0.42);
+          const n = Math.min(10, 4 + Math.floor(fell * 1.5));
+          for (let i = 0; i < n; i++) {
+            const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+            this.fx.emit(
+              this.pos.x + Math.cos(a) * 0.25, this.pos.y + 0.08, this.pos.z + Math.sin(a) * 0.25,
+              Math.cos(a) * 2.1, 0.5, Math.sin(a) * 2.1, 0.4 + Math.random() * 0.2, 0.3, C_CREAM,
+              SHAPE.GLOW, MODE.PUFF, 0, 4, 0, 0, 0, 0.6
+            );
+          }
         }
       } else {
         this.onGround = false;
@@ -1756,12 +2031,33 @@ export class Engine {
       if (this.pos.y < -8) this.resetPlayer();
 
       // walking bob + sparkle trail reward
-      if (len > 0.1 && this.onGround) {
-        this.bobT += dt * 9;
-        if (this.unlocked.includes("trail") && Math.random() < dt * 9) {
-          this.burst(this.pos.x, this.pos.y + 0.3, this.pos.z, "#ffe98a", 1, 1.2);
+      const walking = len > 0.1 && this.onGround;
+      if (walking) {
+        this.bobT += dt * (this.riding ? 11 : 9);
+        if (this.unlocked.includes("trail") && Math.random() < dt * 12) {
+          this.fx.emit(
+            this.pos.x + (Math.random() - 0.5) * 0.5, this.pos.y + 0.15 + Math.random() * 0.4, this.pos.z + (Math.random() - 0.5) * 0.5,
+            0, 0.5, 0, 0.8, 0.24, Math.random() < 0.5 ? C_LEMON : C_PINK, SHAPE.SPARKLE, MODE.POP, 0, 0, 0.4, 0.5
+          );
+        }
+        // a little puff under each footfall
+        const stepN = Math.floor(this.bobT / Math.PI);
+        if (stepN !== this.stepN) {
+          this.stepN = stepN;
+          if (!this.inWater) {
+            for (let i = 0; i < 2; i++) {
+              this.fx.emit(
+                this.pos.x + (Math.random() - 0.5) * 0.4, this.pos.y + 0.06, this.pos.z + (Math.random() - 0.5) * 0.4,
+                -this.vel.x * 0.12 + (Math.random() - 0.5) * 0.5, 0.45, -this.vel.z * 0.12 + (Math.random() - 0.5) * 0.5,
+                0.38, this.riding ? 0.34 : 0.22, C_CREAM, SHAPE.GLOW, MODE.PUFF, 0, 3, 0, 0, 0, 0.5
+              );
+            }
+          }
         }
       }
+      // a ledge step-up lifts the body instantly; let the eyes glide up after it
+      const rise = this.pos.y - prevY;
+      if (rise > 0.6 && rise < 1.3) this.stepOff -= rise;
 
       this.invuln = Math.max(0, this.invuln - dt);
       // Hunger drains very slowly (a full bar lasts roughly half an hour of
@@ -1789,80 +2085,93 @@ export class Engine {
 
       this.cb.onPose?.(this.pos.x, this.pos.y, this.pos.z, this.yaw, len > 0.1 && this.onGround, dt);
 
-      // camera
-      this.camera.position.set(this.pos.x, this.pos.y + (this.riding ? 2.45 : 1.62) + Math.sin(this.bobT) * 0.05, this.pos.z);
-      this.camera.rotation.y = this.yaw;
-      this.camera.rotation.x = this.pitch;
+      // camera: gentle bob, springy landing dip, a wider view on horseback
+      const kc = Math.min(1, dt * 10);
+      this.bobAmp += ((walking ? 1 : 0) - this.bobAmp) * kc;
+      this.eyeH += ((this.riding ? 2.45 : 1.62) - this.eyeH) * kc;
+      this.stepOff *= Math.max(0, 1 - dt * 13);
+      this.landVel += (-this.landDip * 150 - this.landVel * 15) * dt;
+      this.landDip = Math.max(-0.4, Math.min(0.15, this.landDip + this.landVel * dt));
+      this.camera.position.set(
+        this.pos.x,
+        this.pos.y + this.eyeH + Math.sin(this.bobT) * 0.05 * this.bobAmp + this.landDip + this.stepOff,
+        this.pos.z
+      );
+      this.camera.rotation.set(this.pitch, this.yaw, 0);
+      const fovT = this.riding ? (len > 0.1 ? 84 : 79) : 75;
+      if (Math.abs(fovT - this.fovCur) > 0.02) {
+        this.fovCur += (fovT - this.fovCur) * Math.min(1, dt * 4);
+        this.camera.fov = this.fovCur;
+        this.camera.updateProjectionMatrix();
+      }
     } else if (titleMode) {
-      // cinematic orbit for the menu
-      const t = performance.now() * 0.00012;
-      const cx = this.pos.x + Math.cos(t) * 20;
-      const cz = this.pos.z + Math.sin(t) * 20;
-      const cy = this.pos.y + 9 + Math.sin(t * 1.7) * 2;
-      this.camera.position.set(cx, cy, cz);
-      this.camera.lookAt(this.pos.x, this.pos.y + 2, this.pos.z);
-      this.updateMobs(dt, dayT);
+      // hero shot for the menu: a slow, low orbit looking across the land at
+      // the morning sun, floating gently and never dipping into the hills
+      const t = performance.now() * 0.00007;
+      const cx = this.pos.x + Math.cos(t) * 25;
+      const cz = this.pos.z + Math.sin(t) * 25;
+      const want = Math.max(this.pos.y + 6.5, this.world.surfaceY(Math.floor(cx), Math.floor(cz)) + 5) + Math.sin(t * 2.3) * 1.2;
+      this.titleCamY = this.titleCamY === 0 ? want : this.titleCamY + (want - this.titleCamY) * Math.min(1, dt * 1.5);
+      this.camera.position.set(cx, this.titleCamY, cz);
+      this.camera.lookAt(this.pos.x, this.pos.y + 4.5, this.pos.z);
+      if (this.fovCur !== 62) {
+        this.fovCur = 62;
+        this.camera.fov = 62;
+        this.camera.updateProjectionMatrix();
+      }
+      this.updateMobs(dt, 1);
+      this.beacon.update(dt, false);
     }
 
     if (this.remotes.size) this.updateRemotes(dt);
 
     // ---- sky & light ----
-    const theta = this.dayFrac * Math.PI * 2;
-    const sunDir = new THREE.Vector3(Math.cos(theta), Math.sin(theta), -0.35).normalize();
+    // The sky is drawn at viewFrac, which glides toward the real clock (or the
+    // menu's fixed morning) so pressing Start is a quick, pretty time-lapse.
+    const targetFrac = titleMode ? this.titleFrac : this.dayFrac;
+    const dFrac = ((targetFrac - this.viewFrac + 1.5) % 1) - 0.5;
+    this.viewFrac = Math.abs(dFrac) < 0.0015 ? targetFrac : (this.viewFrac + dFrac * Math.min(1, dt * 3.5) + 1) % 1;
+    const rbTarget = titleMode ? (this.dark ? 0 : 0.85) : this.rainbowT > 0 ? 1 : 0;
+    if (this.rainbowT > 0 && this.playing && !this.paused) this.rainbowT -= dt;
+    this.rainbowAmt += (rbTarget - this.rainbowAmt) * Math.min(1, dt * 0.45);
+    const bufH = this.renderer.domElement.height;
+    this.pointScale = (bufH * 0.5) / Math.tan((this.camera.fov * Math.PI) / 360);
     const camP = this.camera.position;
-    this.sun.position.copy(camP).addScaledVector(sunDir, 300);
-    this.moon.position.copy(camP).addScaledVector(sunDir, -300);
-    this.stars.position.copy(camP);
-    this.starMat.opacity = nightT * 0.95;
-    (this.sun.material as THREE.SpriteMaterial).opacity = 1 - nightT;
-    (this.moon.material as THREE.SpriteMaterial).opacity = nightT;
-    this.sunLight.position.copy(camP).addScaledVector(sunDir, 60);
+    const sky = this.sky;
+    sky.update(dt, this.camera, this.viewFrac, this.raining && !titleMode, this.rainbowAmt, bufH / 820);
+    this.sunLight.position.copy(camP).addScaledVector(sky.lightDir, 60);
     this.sunLight.target.position.copy(camP);
-    this.sunLight.intensity = 0.15 + dayT * 1.05;
-    this.hemi.intensity = 0.35 + dayT * 0.75;
-
-    // sunset tint
-    const duskAmt = smooth(0.02, 0.16, Math.abs(elev)) * (1 - smooth(0.16, 0.34, Math.abs(elev)));
-    this.skyCur.copy(this.skyNight).lerp(this.skyDay, dayT).lerp(this.skyDusk, duskAmt * 0.55);
-    if (this.raining) this.skyCur.lerp(new THREE.Color("#7a8698"), 0.45);
-    this.scene.background = this.skyCur;
-    this.fog.color.copy(this.skyCur);
+    this.sunLight.color.copy(sky.lightColor);
+    this.sunLight.intensity = sky.lightIntensity;
+    this.hemi.color.copy(sky.hemiSky);
+    this.hemi.groundColor.copy(sky.hemiGround);
+    this.hemi.intensity = sky.hemiIntensity;
+    // candy haze: the fog is exactly the horizon colour, so the land melts into the sky
+    this.fog.color.copy(sky.fogColor);
     const radius = [3, 4, 6][this.settings.quality] ?? 4;
-    this.fog.near = radius * 16 * 0.45;
+    this.fog.near = radius * 16 * 0.5;
     this.fog.far = radius * 16 * 0.98;
-    this.camera.far = radius * 16 + 60;
-
-    for (const c of this.clouds) {
-      c.position.x += dt * 1.4;
-      if (c.position.x > camP.x + 130) c.position.x -= 260;
-      if (c.position.x < camP.x - 130) c.position.x += 260;
-      if (c.position.z > camP.z + 130) c.position.z -= 260;
-      if (c.position.z < camP.z - 130) c.position.z += 260;
-      (c.material as THREE.MeshBasicMaterial).opacity = this.raining ? 0.8 : 0.5;
-    }
 
     // ---- world streaming ----
-    this.world.stream(this.pos.x, this.pos.z, radius, (key, meshes) => {
-      // rebuilt or unloaded chunks both replace whatever is already in the
-      // scene for this key, so always clear the old meshes first.
-      const old = this.sceneChunks.get(key);
-      if (old) {
-        this.scene.remove(old.opaque);
-        if (old.cutout) this.scene.remove(old.cutout);
-        if (old.water) this.scene.remove(old.water);
-        this.sceneChunks.delete(key);
-      }
-      if (!meshes) {
-        this.chunkMeshKeys.delete(key);
-        return;
-      }
-      this.chunkMeshKeys.add(key);
-      this.sceneChunks.set(key, meshes);
-      this.scene.add(meshes.opaque);
-      if (meshes.cutout) this.scene.add(meshes.cutout);
-      if (meshes.water) this.scene.add(meshes.water);
-    });
+    this.world.stream(this.pos.x, this.pos.z, radius, this.onChunk);
 
+    // ---- effects ----
+    const live = this.playing && !this.dead;
+    if (live && !this.paused) {
+      const aimed = this.castRay(6);
+      this.cursor.aim(aimed, this.hitX, this.hitY, this.hitZ, dt);
+    } else this.cursor.aim(false, 0, 0, 0, dt);
+    // The held block is a mouse-and-keyboard nicety: on touch that corner
+    // belongs to the big action buttons, so it would only hide behind them.
+    this.held.update(
+      dt, live && !this.isTouch, this.hotbar[this.slot] ?? B.GRASS, this.world.material.map, this.camera.aspect,
+      this.camera.fov, this.bobT, window.innerHeight < 520
+    );
+    if (!this.paused) {
+      this.rain.update(dt, this.raining && !titleMode, camP, this.pointScale);
+      this.updateAmbient(dt, sky.dayT, sky.nightT);
+    }
+    this.updateShadows();
     this.updateParticles(dt);
 
     // ---- HUD ----
@@ -1901,6 +2210,26 @@ export class Engine {
     }
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Soft plum blobs under every creature and friend, so they sit on the ground. */
+  private updateShadows(): void {
+    const sh = this.shadows;
+    sh.begin();
+    for (const m of this.mobs) {
+      const p = m.group.position;
+      if (this.riding && m === this.horse) continue;
+      const g = this.groundBelow(p.x, p.y + 0.4, p.z, 5);
+      if (g === null) continue;
+      const lift = Math.max(0, p.y - g);
+      sh.add(p.x, g + 0.03, p.z, m.radius * 3.1 * Math.max(0.45, 1 - lift * 0.22));
+    }
+    for (const r of this.remotes.values()) {
+      const g = this.groundBelow(r.pos.x, r.pos.y + 0.4, r.pos.z, 5);
+      if (g === null) continue;
+      sh.add(r.pos.x, g + 0.03, r.pos.z, 1.1 * Math.max(0.45, 1 - Math.max(0, r.pos.y - g) * 0.22));
+    }
+    sh.end();
   }
 
   // ---------------- multiplayer ----------------
@@ -2053,11 +2382,7 @@ export class Engine {
   netCheerAt(x: number, y: number, z: number): void {
     this.burst(x, y + 2, z, "#ffe98a", 20, 3.6);
     this.burst(x, y + 2.4, z, "#ffffff", 10, 2.6);
-    this.rockets.push({
-      pos: new THREE.Vector3(x, y + 1, z),
-      vel: new THREE.Vector3((Math.random() - 0.5) * 2, 13, (Math.random() - 0.5) * 2),
-      fuse: 0.85,
-    });
+    this.spawnRocket(x, y + 1, z, 13, 0.85);
     sfx.sparkle();
   }
 
@@ -2118,10 +2443,7 @@ export class Engine {
       r.walkT += dt * 9;
       const want = r.moving ? Math.sin(r.walkT) * 0.72 : 0;
       r.swing += (want - r.swing) * Math.min(1, dt * 10);
-      r.avatar.parts.legL.rotation.x = r.swing;
-      r.avatar.parts.legR.rotation.x = -r.swing;
-      r.avatar.parts.armL.rotation.x = -r.swing * 0.8;
-      r.avatar.parts.armR.rotation.x = r.swing * 0.8;
+      animateAvatar(r.avatar, dt, r.swing, r.moving);
 
       // Name tags shrink with distance in perspective; nudge them back up so a
       // friend across the valley is still readable.

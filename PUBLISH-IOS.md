@@ -86,9 +86,8 @@ collects nothing:
 
 - ✅ No third-party analytics or advertising SDKs — there are none in the bundle.
 - ✅ No external links reachable by a child. Nothing in the native UI opens
-  Safari or another app. The only free-text network address is **Server
-  settings** inside Play with a Friend, and that box sits behind the parent
-  PIN. Keep new outbound links behind that same gate.
+  Safari or another app. **Play with a Friend** and **Server settings** both
+  sit behind the parent PIN. Keep new outbound links behind that same gate.
 - ✅ A privacy policy URL is **required** even though no personal data is
   collected. Host `docs/privacy.html` and paste that URL into App Store
   Connect. The contact address in that file is `info@hafatalghad.com`.
@@ -98,7 +97,7 @@ collects nothing:
 Answer **"Data Not Collected"**. The world, learned words, awards and settings
 live in local storage and UserDefaults on the device, and speech recognition
 refuses to run unless it can stay on-device (`requiresOnDeviceRecognition`).
-Play with a Friend, if a child opens it, relays a made-up name and live block
+Play with a Friend, after a parent enters the PIN, relays a made-up name and live block
 updates to the family's own server and does not write them to disk. Ready-to-paste
 answers, including that distinction, are in `APP-STORE-CONNECT.md`.
 
@@ -128,16 +127,12 @@ at sunset, and the awards screen.
 
 ## Known gaps
 
-- **App icon** is a native 1024×1024 sRGB PNG with no alpha, drawn by
-  `tools-icon-generator.py` (128×128 pixel grid, integer 8× scale). It is not
-  an upscale of `public/icons/icon-512.png`.
-- **Launch screen** is the Wordcraft wordmark on `#10131a`, in
-  `LaunchScreen.storyboard` and `Splash.imageset`. Regenerate both images with
-  `python3 tools-icon-generator.py`.
+- **App icon and launch screen** are the Cotton-Candy artwork from
+  `tools/app-art.mjs`. The App Store icon is 1024×1024, 8-bit sRGB, with no
+  alpha channel. The splash ships at real 1x/2x/3x sizes.
 - The **service worker is disabled** in the native build on purpose — a stale
   cache inside an app bundle would be a liability, and the assets are local
   already.
-- **Play with a Friend** is still on the title screen. There is no chat and
-  names are made up, but a child can join any world that server currently has
-  open. Whether that lobby should stay in the Kids Category build is an owner
-  decision; see `APP-STORE-CONNECT.md`.
+- **Play with a Friend** is on the title screen and opens only after the
+  parent PIN. There is no chat. Names are made up. A parent who unlocks the
+  lobby can still join a world that server currently lists.

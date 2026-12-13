@@ -100,6 +100,17 @@ const padKey = (ch) => `(() => {
   if(!b) return 'no key'; b.click(); return 'ok';
 })()`;
 
+/**
+ * Play with a Friend sits behind the parent PIN. Seed a known PIN, open the
+ * gate, and enter it so the lobby can connect.
+ */
+export async function openFriends(tab) {
+  await tab.evaluate(`localStorage.setItem('wc_parent_pin','1379'); true`);
+  await tab.click("Play with a Friend");
+  await tab.waitForText("Grown-ups Only", "the parent gate", 8000);
+  await typePad(tab, "1379");
+}
+
 /** One digit at a time — four taps in one tick would batch into a single digit. */
 export async function typePad(tab, digits) {
   const out = [];
