@@ -35,19 +35,20 @@ Say a word, then build with it. Wordcraft is an offline block world for young ch
 ```
 Wordcraft is a block-building world where young children learn words by saying them.
 
-Explore a sunny land of grass, trees, caves, and animals. Five new words are waiting each day. Say a word out loud — or tap the letters — and the world answers with treasure, fireworks, and a new block to build with. Practice grows from single words into short sentences.
+Explore a soft, colorful land of candy trees, flowers, caves, and animals. Point at anything and its English name pops up. Five new words are waiting each day. Say a word out loud — or tap the letters — and the world answers with treasure, fireworks, and a new block to build with. Practice grows from single words into short sentences.
 
 What children do
 • Walk, build, and explore a voxel world made for small hands
 • Learn 150 words, from "tree" and "bunny" onward, plus 40 short sentences
+• Pick flowers, chop wood, and craft a ladder for a friend who asks for help
 • Open word chests, meet a trader, shear a sheep, and tame a horse with wheat
+• Choose a look: pastel Candy World, or Dark Blocks with goofy green zombies
 • Play Counting Meadow, Addition Adventure, and Color Sort
 • Earn awards such as First Word, Word Explorer, and Horse Friend
 
 Made for families
 • Speech is recognized on the iPad. Audio is not recorded and is not uploaded
 • No ads, no account, and no in-app purchases
-• Two looks, chosen on the device: Candy World or Dark Blocks. The game underneath is the same
 • A parent PIN guards the dashboard, Play with a Friend, the daily play limit (30 minutes to start), and which server the iPad uses
 • Friendly Mode starts on, so creatures cannot hurt the player. Night visitors are silly, and a parent can turn them off
 • The adventure works with no network. Play with a Friend opens only after the parent PIN: a made-up name such as "Sunny Otter", shared blocks, and no chat
@@ -98,7 +99,7 @@ The Xcode target's category key is `public.app-category.education`. Shoppers see
 | Unrestricted web access | No | No in-app browser and no link that opens Safari. |
 | Messaging and chat | No | No free-text chat. The only typed field a child sees in multiplayer is a 4-letter world code. |
 | Advertising | No | |
-| Parental controls | Yes | Parent PIN, daily play limit, Friendly Mode, night visitors. |
+| Parental controls | Yes | Parent PIN (dashboard, Play with a Friend, daily play limit), Friendly Mode, night visitors. |
 | User-generated content | See the note below | |
 
 User-generated content: other players in a shared world can place and remove blocks. They cannot send a message, a photo, or a custom name (the name is picked from a fixed list of adjectives and animals). If a question means "can strangers post unrestricted content", answer **No**. If it means "can another player's blocks appear", answer **Yes** and point the reviewer at the notes below. Either way this stays inside 4+ and the Kids Category only if the lobby decision in "Before you submit" is acceptable to you.
@@ -114,7 +115,7 @@ That matches the binary:
 - No analytics SDK, no advertising SDK, no tracking domain. `NSPrivacyTracking` is false and `NSPrivacyCollectedDataTypes` is empty.
 - Progress, words, awards, settings, and the parent PIN stay in local storage, mirrored to UserDefaults (`CA92.1`) so iOS can evict website storage without deleting the world.
 - Speech runs only with `requiresOnDeviceRecognition`. If the iPad cannot do that, the app does not upload audio; the child taps letters instead.
-- Play with a Friend opens only after the parent PIN. It then relays a made-up name, a color, position, and block edits to the family's server for the live session. The server does not write that to disk and it is not linked to an account. Apple's definition of "collect" is data you keep longer than needed to service the live request. This relay is not stored as a profile.
+- Play with a Friend opens only after a parent enters the PIN. It then relays a made-up name, a color, position, and block edits to the family's server for the live session. The server does not write that to disk and it is not linked to an account. Apple's definition of "collect" is data you keep longer than needed to service the live request. This relay is not stored as a profile.
 
 If the privacy form forces a data type anyway, declare only **Gameplay Content**, not linked to identity, not used for tracking, purpose **App Functionality**. Do not declare Name, Email, User ID, Precise Location, or Audio Data.
 
@@ -139,7 +140,6 @@ Wordcraft is a complete offline game, not a website wrapped in a web view.
 - Speech recognition is a native plugin (WordcraftSpeechPlugin.swift) using SFSpeechRecognizer with requiresOnDeviceRecognition. WKWebView does not provide the Web Speech API, so this is platform capability the website cannot offer. Please test "say it" on a real iPad; the Simulator has no on-device speech models. If recognition is unavailable the child taps the letters instead.
 - There is no account, no ads, no analytics SDK, and no in-app purchase. A parent PIN (math question the first time, then 4 digits) guards Parent Dashboard, the daily play limit, Play with a Friend, and Server settings.
 - Play with a Friend does not open, and does not connect, until a parent enters that PIN. There is no chat. Names are chosen from a fixed list (for example "Sunny Otter"). The only place a custom server address can be typed is also behind the parent PIN.
-- The child can switch between two bundled looks, Candy World and Dark Blocks. That choice stays on the device.
 - Microphone and speech prompts: audio is used only during a "say it" turn, stays on device, and is not recorded.
 
 Kids Category, ages 5 and under. Privacy policy URL is the hosted copy of docs/privacy.html.
@@ -166,8 +166,8 @@ xcrun simctl io booted screenshot wordcraft-01-title.png
 
 Confirm the PNG is 2752 × 2064 before uploading. Up to 10 screenshots; the first three are what shoppers see, in this order:
 
-1. **Title screen, Candy World** — WORDCRAFT wordmark, Puff the mascot, "Start Adventure" or "Continue World". This is the first screenshot.
-2. **In the world, daytime** — candy grass, a tree or animal, on-screen controls visible. Shows it is a real game. An optional later shot can show the same world in Dark Blocks (the Look button on the title screen).
+1. **Title screen** — WORDCRAFT wordmark, "Start Adventure" or "Continue World", today's word stars. This is the first screenshot.
+2. **In the world, daytime** — grass, a tree or animal, on-screen controls visible. Shows it is a real game.
 3. **A word card** — a picture word such as flower, tree, or bunny, with the say-it / letter buttons. Shows the learning.
 4. **Building** — a few placed blocks or a small house, so "build" is visible.
 5. **Awards** — stars and an award such as First Word or Word Explorer.
@@ -183,8 +183,8 @@ App preview video is optional. Skip it for the first submission.
 
 ### Already true in this branch
 
-- App Store icon is the Cotton-Candy mark from `tools/app-art.mjs`: 1024×1024, 8-bit, color type RGB (no alpha), with an sRGB chunk. Pixel data is unchanged from `main`. Regenerate the artwork with `node tools/app-art.mjs` if the mascot changes, then confirm the App Store file still has no alpha.
-- Launch screen is the Cotton-Candy splash (marshmallow block, WORDCRAFT wordmark, sky gradient) in `LaunchScreen.storyboard` and `Splash.imageset`, at real 1x/2x/3x sizes. `capacitor.config.ts` uses the same `#f7c9ec` background.
+- App Store icon is the cotton-candy icon: a native 1024×1024 sRGB PNG with no alpha channel. Regenerate the icon, web icons and splash with `node tools/app-art.mjs <outDir>`.
+- Launch screen is pink (`#f7c9ec`, `LaunchScreen.storyboard` + `Splash.imageset`). Capacitor's splash background is the same color, and the splash hides on the first frame.
 - `PrivacyInfo.xcprivacy` is already in the app target's Copy Bundle Resources. It declares UserDefaults reason `CA92.1`, which covers `@capacitor/preferences` (that plugin does not ship its own manifest). File-timestamp, disk-space, system-boot-time, and active-keyboard APIs are not used.
 - `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` explain, in parent language, that audio stays on the device and is not recorded or sent. Speech recognition now refuses to start unless on-device recognition is available, so those sentences stay true.
 - `.env` is tracked because the web build bakes in `VITE_WC_SERVER`. The file contains that one public hostname and no password, token, or API key. Do not add credentials to it.
@@ -197,7 +197,7 @@ The title-screen button opens the parent PIN before the lobby mounts, so a child
 
 1. `npm run build`, then `npx cap sync ios`, then `npx cap open ios`.
 2. Target **App** → Signing & Capabilities. Team is already `WC955H63L3`. Automatic signing. Bundle ID `com.aneeshtan.wordcraft`.
-3. Confirm the App Icon asset and the launch screen on an iPad simulator (landscape). Both should be the Cotton-Candy marshmallow block and wordmark. Candy World is the default look; Dark Blocks is the other choice in Look.
+3. Confirm the App Icon asset and the launch screen on an iPad simulator (landscape). The icon in the asset catalog should be the pink cotton-candy icon.
 4. On a **physical iPad**, accept the microphone and speech prompts and complete one "say it" word. The Simulator cannot prove recognition.
 5. Bump **Build** (`CURRENT_PROJECT_VERSION`) so it is higher than any build already uploaded. Version can stay 1.1.
 6. Destination **Any iOS Device (arm64)** → Product → Archive → Distribute App → App Store Connect.

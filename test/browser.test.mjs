@@ -34,7 +34,10 @@ try {
 
   await solo.click("Start Adventure");
   await sleep(2500);
-  t.ok("solo play starts", (await solo.text()).includes("Day 1"));
+  const soloPlay = await solo.text();
+  t.ok("solo play starts", soloPlay.includes("Day 1"));
+  t.ok("a new friend already wants a flower", /Your friend wants:\s*flower/.test(soloPlay), soloPlay.split("\n").slice(0, 10).join(" / "));
+  t.ok("walking near a word does not freeze the world on a card", !soloPlay.includes("New Word Discovered"));
   t.ok("no friends panel in a world of your own", !(await solo.text()).includes("waiting for a friend"));
   t.ok("still no network while playing alone", solo.sockets.length === 0, solo.sockets.join(","));
 

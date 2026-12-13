@@ -5,6 +5,7 @@ import type { NetStatus, RoomCard } from "../net/client";
 import type { Identity } from "../net/names";
 import { IconX, IconPlay, IconRefresh, IconStar, IconNeedle } from "./icons";
 import { ParentPinGate } from "./ParentPin";
+import { Veil } from "./Screens";
 
 /** A little round-headed buddy that stands in for a player, in their body colour. */
 function Blob({ color, size = 18 }: { color: string; size?: number }) {
@@ -274,12 +275,12 @@ export function MultiplayerScreen(p: LobbyProps) {
       </div>
 
       {askPin && (
-        <div className="wc-veil wc-veil-calm" style={{ zIndex: 5 }}>
+        <Veil z={75} veil="calm">
           <div className="wc-panel wc-dialog max-w-sm anim-pop">
             <div className="wc-dialog-body wc-pin-host" style={{ paddingTop: "1.25rem" }}>
               <ParentPinGate
-                title="Grown-ups Only"
-                reason="Enter your Parent PIN to change which server this iPad talks to."
+                title="Server settings"
+                reason="Enter your Parent PIN to change which server this device talks to."
                 onUnlock={() => {
                   setAskPin(false);
                   setShowServer(true);
@@ -288,7 +289,7 @@ export function MultiplayerScreen(p: LobbyProps) {
               />
             </div>
           </div>
-        </div>
+        </Veil>
       )}
     </div>
   );

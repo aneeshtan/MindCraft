@@ -15,8 +15,8 @@ const STEPS = [
     target: null,
   },
   {
-    title: "Say words!",
-    text: "Tap the green book and say today's words to win treasure",
+    title: "Look & say!",
+    text: "Names pop up on trees, flowers and animals. Tap Say it, or bring your friend a flower!",
     target: 'button[aria-label="Daily words"]',
   },
 ] as const;

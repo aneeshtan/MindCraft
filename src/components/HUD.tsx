@@ -3,7 +3,7 @@ import type { HudData } from "../game/engine";
 import { BLOCK_NAME, FOOD_ITEMS } from "../game/blocks";
 import {
   IconHeart, IconSun, IconMoon, IconPause, IconBook, IconTrophy, IconStar, IconRain, IconHammer, IconWheat,
-  IconNeedle, IconSparkle,
+  IconNeedle, IconSparkle, IconMic,
 } from "./icons";
 
 interface Props {
@@ -11,6 +11,8 @@ interface Props {
   hotbar: number[];
   icons: string[];
   foodIcons: Record<number, string>;
+  /** Icons for off-hotbar finds, by block id. */
+  pocketIcon: (id: number) => string;
   wordsDone: number;
   wordsTotal: number;
   awardsCount: number;
@@ -21,6 +23,12 @@ interface Props {
   onCraft: () => void;
   onPause: () => void;
   onEat: (id: number) => void;
+  /** Today's words still to learn — a crosshair word on this list gets a SAY IT button. */
+  todayWords: string[];
+  /** What the friend is asking for, e.g. "flower". */
+  jobAsk: string | null;
+  onHoldExtra: (id: number) => void;
+  onSayLook: () => void;
 }
 
 /** Ticks up every time `value` grows, so a one-shot sparkle can be keyed on it. */
@@ -54,18 +62,35 @@ function Count({ n }: { n: number }) {
 }
 
 export default function HUD({
-  hud, hotbar, icons, foodIcons, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause, onEat,
+  hud, hotbar, icons, foodIcons, pocketIcon, wordsDone, wordsTotal, awardsCount, touch, onSlot, onWords, onAwards, onCraft, onPause, onEat,
+  todayWords, jobAsk, onHoldExtra, onSayLook,
 }: Props) {
   if (!hud) return null;
   const questDone = wordsDone >= wordsTotal;
   const night = hud.night > 0.5;
   const pip = touch ? 19 : 23;
-  const selId = hotbar[hud.slot];
+  const selId = hud.heldExtra ?? hotbar[hud.slot];
+  const canSay = !!(hud.look && todayWords.includes(hud.look.word));
   const foods = FOOD_ITEMS.filter((id) => (hud.inv[id] ?? 0) > 0);
   return (
     <div className={`hud-root absolute inset-0 pointer-events-none select-none ${touch ? "is-touch" : ""}`} style={{ zIndex: 20 }}>
       {/* crosshair */}
       <div className="hud-reticle" />
+
+      {/* what the crosshair is on, in English — never pauses play */}
+      {hud.look && (
+        <div className="hud-look">
+          <span key={hud.look.name} className="wc-chip hud-look-name">
+            {hud.look.name}
+          </span>
+          {canSay && (
+            <button onClick={onSayLook} className="wc-btn wc-btn-green hud-say" aria-label={`Say ${hud.look.word}`}>
+              <IconMic size={15} />
+              Say it{!touch && <kbd>F</kbd>}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* top-left: hearts, hunger, day, clock, weather */}
       <div className="hud-tl">
@@ -126,6 +151,11 @@ export default function HUD({
           </span>
           {questDone && <span className="hud-quest-done">DONE!</span>}
         </div>
+        {jobAsk && (
+          <span key={jobAsk} className="wc-chip hud-job">
+            Your friend wants: <b>{jobAsk}</b>
+          </span>
+        )}
       </div>
 
       {/* top-right: words / craft / awards / pause */}
@@ -158,6 +188,22 @@ export default function HUD({
           <span key={selId} className="wc-chip hud-name">
             {BLOCK_NAME[selId]} <small>×{hud.inv[selId] ?? 0}</small>
           </span>
+          {/* extra pockets: finds that are not on the hotbar (flowers, cobble, ores) */}
+          {hud.extra.length > 0 && (
+            <div className="hud-pockets">
+              {hud.extra.map((id) => (
+                <button
+                  key={id}
+                  onClick={() => onHoldExtra(id)}
+                  className={`hud-pocket ${hud.heldExtra === id ? "sel" : ""}`}
+                  aria-label={`Hold ${BLOCK_NAME[id]}`}
+                >
+                  <img src={pocketIcon(id)} alt="" draggable={false} />
+                  <Count n={hud.inv[id] ?? 0} />
+                </button>
+              ))}
+            </div>
+          )}
           {/* food tray — only shown once the player is holding something edible */}
           {foods.length > 0 && (
             <div className="hud-food">
@@ -180,7 +226,7 @@ export default function HUD({
                 <button
                   key={`${id}-${i}`}
                   onClick={() => onSlot(i)}
-                  className={`wc-slot hud-slot ${i === hud.slot ? "sel" : ""} ${n === 0 ? "is-empty" : ""}`}
+                  className={`wc-slot hud-slot ${i === hud.slot && hud.heldExtra == null ? "sel" : ""} ${n === 0 ? "is-empty" : ""}`}
                   aria-label={BLOCK_NAME[id]}
                 >
                   <img src={icons[i]} alt="" draggable={false} />
