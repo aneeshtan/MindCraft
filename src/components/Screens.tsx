@@ -1086,9 +1086,10 @@ export function ParentDashboard({
         </div>
 
         <p className="mt-3 text-[10px] font-bold text-white/45 leading-relaxed">
-          Privacy: Wordcraft stores everything on this device only. The microphone activates solely during speak-a-word
-          practice and audio is processed on-device — no recordings are kept and no data leaves the iPad. There are no
-          ads, chat, accounts, or purchases.
+          Privacy: progress, words, and awards stay on this device. The microphone is used only while practicing a word,
+          and speech is recognized on this iPad — nothing is recorded or uploaded. There are no ads, chat, accounts, or
+          purchases. Play with a Friend sends a made-up name and the blocks you build to your family's game server, never
+          a real name.
         </p>
       </div>
 

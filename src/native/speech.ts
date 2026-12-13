@@ -46,7 +46,9 @@ export async function nativeSpeechAvailable(): Promise<boolean> {
   if (availabilityCache !== null) return availabilityCache;
   try {
     const r = await Speech.available();
-    availabilityCache = !!r.available;
+    // On-device only. A recogniser that would upload audio is treated as
+    // missing so the card falls back to tapping letters.
+    availabilityCache = !!r.available && !!r.onDevice;
   } catch {
     availabilityCache = false;
   }
