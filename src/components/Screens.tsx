@@ -1197,16 +1197,17 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Break, Build, Jump" tone="mint" icon={<IconHammer size={20} />}>
           {touch ? (
-            <p>The pickaxe button breaks blocks. The hand button places blocks (or opens chests and pets bunnies!). The arrow button jumps.</p>
+            <p>The pickaxe button breaks blocks and picks flowers. The hand button places blocks (or opens chests, gives gifts and pets bunnies!). The arrow button jumps.</p>
           ) : (
-            <p>Left-click breaks, right-click places or uses, Space jumps, 1-9 picks a block.</p>
+            <p>Left-click breaks (and picks flowers), right-click places or uses, Space jumps, 1-9 picks a block, F says the word you see.</p>
           )}
         </Section>
         <Section title="Word Adventure" tone="pink" icon={<IconMic size={20} />}>
           <p>
-            Every day there are <b className="text-cc-pink-ink">5 new words</b>. Walk near a tree, water or flower and a
-            word card pops up — listen, then <b className="text-cc-mint-ink">say it out loud</b> to earn a star! Press{" "}
-            {touch ? "the book button" : "E"} any time.
+            Every day there are <b className="text-cc-pink-ink">5 new words</b>. Look at a tree, water or animal and its
+            English name pops up while you keep playing. Tap <b className="text-cc-mint-ink">Say it</b>
+            {touch ? "" : " (or press F)"} to say it out loud and earn a star! Your friend may ask you for a flower, wood
+            or a ladder, too. Press {touch ? "the book button" : "E"} any time.
           </p>
         </Section>
         <Section title="Word Chests" tone="sun" icon={<IconChest size={20} />}>
@@ -1927,9 +1928,10 @@ export function ParentDashboard({
       </div>
 
       <p className="mt-3 text-[13px] font-bold text-cc-ink-mid leading-relaxed">
-        Privacy: Wordcraft stores everything on this device only. The microphone activates solely during speak-a-word
-        practice and audio is processed on-device — no recordings are kept and no data leaves the device. There are no
-        ads, chat, accounts, or purchases.
+        Privacy: progress, words, and awards stay on this device. The microphone is used only while practicing a word,
+        and speech is recognized on this device — nothing is recorded or uploaded. There are no ads, chat, accounts, or
+        purchases. Play with a Friend sends a made-up name and the blocks you build to your family's game server, never
+        a real name.
       </p>
     </Sheet>
   );

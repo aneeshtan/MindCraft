@@ -174,6 +174,105 @@
   transform: translateX(-50%);
   padding-top: var(--hud-t);
 }
+.hud-quest-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+/* friend's wish, tucked under the word banner */
+.hud-job {
+  padding: 3px 11px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--cc-ink-soft);
+  animation: nameIn 0.32s var(--spring) both;
+}
+.hud-job b {
+  font-weight: 400;
+  color: var(--cc-pink-deep);
+}
+
+/* --- look-at name, just under the crosshair --- */
+.hud-look {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 26px);
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.hud-look-name {
+  padding: 3px 12px;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 15px;
+  white-space: nowrap;
+  animation: nameIn 0.22s var(--spring) both;
+}
+.hud-say {
+  pointer-events: auto;
+  min-height: 40px;
+  padding: 4px 14px;
+  gap: 6px;
+  font-size: 14px;
+  animation: nameIn 0.28s var(--spring) both;
+}
+.hud-say kbd {
+  font: inherit;
+  font-size: 10px;
+  opacity: 0.75;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* --- extra pockets: finds that are not on the hotbar --- */
+.hud-pockets {
+  display: flex;
+  gap: 5px;
+  padding: 4px;
+  max-width: 46vw;
+  overflow-x: auto;
+  border-radius: 18px;
+  background: rgba(255, 250, 253, 0.82);
+  border: 2px solid #fff;
+  box-shadow:
+    0 0 0 2px #e7c6ff,
+    0 4px 10px rgba(120, 80, 170, 0.22);
+  pointer-events: auto;
+  scrollbar-width: none;
+}
+.hud-pocket {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  border: 0;
+  background: linear-gradient(180deg, #fbf6ff, #efe2ff);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.14s var(--spring);
+}
+.hud-pocket.sel {
+  box-shadow: 0 0 0 3px var(--cc-pink-deep);
+  transform: translateY(-3px);
+}
+.hud-pocket:active {
+  transform: scale(0.86);
+}
+.hud-pocket img {
+  width: 74%;
+  height: 74%;
+}
+
 .hud-quest {
   display: flex;
   align-items: center;
@@ -3477,4 +3576,44 @@ html[data-theme="dark"] .pin-error {
   html[data-theme="dark"] .hud-count.is-gain {
     animation-duration: 0.01s !important;
   }
+}
+
+/* ---- Dark Blocks: look-at name, friend's wish, extra pockets ---- */
+html[data-theme="dark"] .wc-chip.hud-job,
+html[data-theme="dark"] .wc-chip.hud-look-name {
+  border-radius: 0;
+  background: rgba(10, 10, 14, 0.72);
+  box-shadow: none;
+  color: var(--dk-text);
+  text-shadow: var(--dk-px);
+}
+html[data-theme="dark"] .hud-job b,
+html[data-theme="dark"] .hud-look-name {
+  color: var(--dk-yellow);
+}
+html[data-theme="dark"] .hud-say kbd {
+  border-radius: 0;
+}
+html[data-theme="dark"] .hud-pockets {
+  border-radius: 0;
+  background: var(--dk-glass);
+  border: 3px solid #000;
+  box-shadow: 0 0 0 2px var(--dk-line);
+}
+html[data-theme="dark"] .hud-pocket {
+  border-radius: 0;
+  background: var(--dk-slot);
+  border: 3px solid;
+  border-color: #373737 #ffffff #ffffff #373737;
+  transition: transform 0.06s;
+}
+html[data-theme="dark"] .hud-pocket.sel {
+  box-shadow: 0 0 0 3px #fff;
+  transform: none;
+}
+html[data-theme="dark"] .hud-pocket:active {
+  transform: translateY(2px);
+}
+html[data-theme="dark"] .hud-pocket img {
+  image-rendering: pixelated;
 }

@@ -1,5 +1,6 @@
 // Vocabulary system — fully data-driven. Add words/sentences here, no engine changes needed.
 import { seededShuffle } from "./noise";
+import { resetJobs } from "./jobs";
 import { B } from "./blocks";
 
 export interface VocabWord {
@@ -34,6 +35,7 @@ export const WORDS: VocabWord[] = [
   { w: "box", emoji: "📦", level: 1, anchor: "box" },
   { w: "lamp", emoji: "💡", level: 1, anchor: "lamp" },
   { w: "gold", emoji: "🥇", level: 1, anchor: "gold" },
+  { w: "ladder", emoji: "🪜", level: 1, anchor: "ladder" },
   { w: "friend", emoji: "🧑‍🌾", level: 1, anchor: "friend" },
   // animals
   { w: "dog", emoji: "🐶", level: 1 },
@@ -258,6 +260,7 @@ export interface Stats {
   minigames: number; // completed counting/color minigame sessions (3+/5 correct)
   wool: number; // times wool has been sheared from a sheep
   horseTamed: boolean;
+  gifts: number; // presents handed to the travelling friend
 }
 
 const KEY = "wc_words_v3";
@@ -287,6 +290,7 @@ function defaults(): Stats {
     minigames: 0,
     wool: 0,
     horseTamed: false,
+    gifts: 0,
   };
 }
 
@@ -319,6 +323,7 @@ export function resetProgress(): void {
   const fresh = defaults();
   fresh.settings = s.settings;
   saveStats(fresh);
+  resetJobs();
 }
 
 export function todayKey(): string {
@@ -525,6 +530,13 @@ export function addWoolSheared(): Stats {
   return s;
 }
 
+export function addGift(): Stats {
+  const s = loadStats();
+  s.gifts = (s.gifts ?? 0) + 1;
+  saveStats(s);
+  return s;
+}
+
 export function markHorseTamed(): Stats {
   const s = loadStats();
   s.horseTamed = true;
@@ -569,6 +581,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: "game_master", name: "Game Master", desc: "Win 3 counting or color games", icon: "star", reward: "trail", rewardName: "Sparkle Trail", check: (s) => s.minigames >= 3 },
   { id: "sheep_friend", name: "Sheep's Best Friend", desc: "Shear wool 10 times", icon: "star", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => s.wool >= 10 },
   { id: "horse_friend", name: "Horse Friend", desc: "Tame a horse with wheat", icon: "star", reward: "trail", rewardName: "Sparkle Trail", check: (s) => s.horseTamed },
+  { id: "kind_friend", name: "Kind Friend", desc: "Give your friend 3 gifts", icon: "star", reward: "fireworks", rewardName: "Fireworks Show", check: (s) => (s.gifts ?? 0) >= 3 },
 ];
 
 export function findNewAchievements(s: Stats): Achievement[] {

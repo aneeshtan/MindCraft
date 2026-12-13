@@ -858,6 +858,7 @@ export class HeldBlock {
   private swing = 0;
   private dip = 0;
   private pending = -1;
+  private isFlat = false;
 
   constructor() {
     this.mat = new THREE.MeshLambertMaterial({ fog: false, depthTest: false, depthWrite: false, transparent: true });
@@ -877,6 +878,7 @@ export class HeldBlock {
   private setBlock(id: number): void {
     this.id = id;
     const isFlat = CROSS.has(id) || tileOfFace(id, 3) === undefined;
+    this.isFlat = isFlat;
     this.cube.visible = !isFlat;
     this.flat.visible = isFlat;
     if (isFlat) {
@@ -937,7 +939,9 @@ export class HeldBlock {
       -hh * d * (small ? 0.5 : 0.62) + Math.sin(bob) * 0.018 - this.dip * 0.6 - sw * 0.05,
       -d - sw * 0.28
     );
-    this.group.rotation.set(0.22 - sw * 0.9, 0.72 + Math.cos(bob * 0.5) * 0.02, 0.06);
+    // A cube reads best turned three-quarters; a flat picture (flower, ladder)
+    // has to face the camera or it shrinks to a sliver.
+    this.group.rotation.set(0.22 - sw * 0.9, (this.isFlat ? -0.3 : 0.72) + Math.cos(bob * 0.5) * 0.02, 0.06);
     const squash = 1 + sw * 0.12;
     this.group.scale.set(s * squash, s / squash, s * squash);
   }

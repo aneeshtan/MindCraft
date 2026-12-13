@@ -13,6 +13,7 @@ import {
 } from "./fx";
 import { sfx, speak } from "./audio";
 import { addPlaySeconds, playSecToday, loadStats, type Settings, DEFAULT_SETTINGS } from "./words";
+import { extraPocketIds, labelForBlock, labelForMob, labelForSky, rayStopsAt, type LookLabel, type RayMode } from "./look";
 
 export interface HudData {
   hearts: number;
@@ -29,6 +30,12 @@ export interface HudData {
   x: number;
   z: number;
   yaw: number;
+  /** English name of whatever is in the crosshair (block, creature, sky). */
+  look: LookLabel | null;
+  /** An off-hotbar find the child is holding instead of the hotbar slot. */
+  heldExtra: number | null;
+  /** Collected blocks that are not on the hotbar ("extra pockets"). */
+  extra: number[];
 }
 
 export interface DeathStats {
@@ -52,6 +59,12 @@ export interface EngineCallbacks {
   onLimitReached: () => void;
   onSunset: () => void;
   onTrader?: () => void;
+  /** First time this session the child picks up a named thing. */
+  onFirstPickup?: (word: string, name: string) => void;
+  /** F on a keyboard: practise the word in the crosshair. */
+  onSayLook?: () => void;
+  /** Handed the friend's wanted item to them. */
+  onGift?: (word: string) => void;
   onFarmGift?: (kind: "wool" | "egg" | "milk") => void;
   onHorseTamed?: () => void;
   onTrade?: () => void;
@@ -201,6 +214,12 @@ export class Engine {
   // progression state
   private hotbar: number[] = hotbarFor([]);
   private slot = 0;
+  /** Off-hotbar block being held (flower, cobble...), or null for the hotbar slot. */
+  private heldExtra: number | null = null;
+  private seenPickup = new Set<string>();
+  private jobWant: number[] = [];
+  private look: LookLabel | null = null;
+  private lookT = 0;
   private inv: Record<number, number> = {};
   private unlocked: string[] = [];
   private settings: Settings = { ...DEFAULT_SETTINGS };
@@ -496,6 +515,27 @@ export class Engine {
 
   selectSlot(i: number): void {
     this.slot = Math.max(0, Math.min(this.hotbar.length - 1, i));
+    this.heldExtra = null;
+  }
+
+  /** Hold an off-hotbar find (flower, cobble, ore) so the next place uses it. */
+  holdExtra(id: number): void {
+    if ((this.inv[id] ?? 0) <= 0) return;
+    this.heldExtra = id;
+  }
+
+  /** Blocks the friend is currently asking for; using one near them hands it over. */
+  setJobWant(ids: number[]): void {
+    this.jobWant = ids.slice();
+  }
+
+  /** What the crosshair is on right now (fresh, not the HUD's last copy). */
+  peekLook(): LookLabel | null {
+    return this.computeLook();
+  }
+
+  private placingId(): number {
+    return this.heldExtra ?? this.hotbar[this.slot];
   }
 
   addLook(dx: number, dy: number): void {
@@ -554,7 +594,7 @@ export class Engine {
     // depend on the swing also landing on a block, otherwise a zombie chased across open
     // ground (nothing within reach behind it) can never actually be hit back.
     if (this.pokeMobs()) return;
-    const hit = this.raycast(6);
+    const hit = this.raycast(6, "break");
     if (!hit) {
       // A tap that hits nothing — sky, open water, too far away — used to be
       // totally silent, which reads as "the game is broken" rather than "aim
@@ -585,6 +625,11 @@ export class Engine {
     if (LEAF_BLOCKS.has(id) && Math.random() < 0.15) this.inv[B.APPLE] = (this.inv[B.APPLE] ?? 0) + 1;
     this.blocksMined++;
     sfx.breakBlock();
+    const picked = labelForBlock(dropId);
+    if (picked && !this.seenPickup.has(picked.word)) {
+      this.seenPickup.add(picked.word);
+      this.cb.onFirstPickup?.(picked.word, picked.name);
+    }
     this.blockBits(hit.x, hit.y, hit.z, id, 14, 3.4);
     this.fx.burst(hit.x + 0.5, hit.y + 0.6, hit.z + 0.5, C_WHITE, 3, 2.2, SHAPE.SPARKLE, 0.26);
     this.cursor.pop(hit.x, hit.y, hit.z, 1);
@@ -620,6 +665,7 @@ export class Engine {
   useAction(): void {
     if (this.dead || this.paused) return;
     this.held.swingNow();
+    if (this.tryGiftFriend()) return;
     const hit = this.raycast(6);
     if (hit) {
       const id = this.world.getBlockGen(hit.x, hit.y, hit.z);
@@ -716,7 +762,7 @@ export class Engine {
     // plant a seed on grass, dirt, or farmland — seeds are never placed as a
     // generic world block, so every path below returns rather than falling
     // through to placeBlock()
-    if (this.hotbar[this.slot] === B.SEED) {
+    if (this.heldExtra == null && this.hotbar[this.slot] === B.SEED) {
       const soil = hit ? this.world.getBlockGen(hit.x, hit.y, hit.z) : B.AIR;
       if (hit && hit.n && (soil === B.GRASS || soil === B.DIRT || soil === B.FARMLAND)) {
         const tx = hit.x + hit.n[0];
@@ -751,6 +797,35 @@ export class Engine {
     this.placeBlock();
   }
 
+  /** Holding what the friend asked for, close to them: hand it over. */
+  private tryGiftFriend(): boolean {
+    if (!this.jobWant.length) return false;
+    let id = this.placingId();
+    // Anything wanted in the bag counts — a child should not have to find the right slot first.
+    if (!this.jobWant.includes(id) || (this.inv[id] ?? 0) <= 0) {
+      const other = this.jobWant.find((w) => (this.inv[w] ?? 0) > 0);
+      if (other == null) return false;
+      id = other;
+    }
+    let friend: Mob | null = null;
+    for (const m of this.mobs) {
+      if (m.kind === "trader" && m.group.position.distanceTo(this.pos) < 2.8) {
+        friend = m;
+        break;
+      }
+    }
+    if (!friend) return false;
+    this.inv[id] = (this.inv[id] ?? 0) - 1;
+    if (this.heldExtra === id && (this.inv[id] ?? 0) <= 0) this.heldExtra = null;
+    this.cb.onGift?.(labelForBlock(id)?.word ?? "gift");
+    sfx.heart();
+    cheerMob(friend.group);
+    const fp = friend.group.position;
+    this.fx.burst(fp.x, fp.y + 1.2, fp.z, C_HOT, 10, 2.6, SHAPE.HEART, 0.32);
+    this.fx.burst(fp.x, fp.y + 1.2, fp.z, C_LEMON, 8, 2.6, SHAPE.SPARKLE, 0.26);
+    return true;
+  }
+
   placeBlock(): void {
     if (this.dead || this.paused) return;
     const hit = this.raycast(6);
@@ -773,7 +848,13 @@ export class Engine {
     const py0 = Math.floor(this.pos.y);
     const py1 = Math.floor(this.pos.y + 1.7);
     if (px === tx && pz === tz && (ty === py0 || ty === py1)) return;
-    const id = this.hotbar[this.slot];
+    const id = this.placingId();
+    // flowers and other little plants grow on top of solid ground, not on walls or in the air
+    if (DECOR.has(id) && (hit.n[1] !== 1 || !SOLID[this.world.getBlockGen(hit.x, hit.y, hit.z)])) {
+      this.cb.onToast("Plants go on the ground", "Aim at the top of a block.", "info");
+      sfx.click();
+      return;
+    }
     const count = this.inv[id] ?? 0;
     if (count <= 0) {
       this.cb.onToast(`No ${BLOCK_NAME[id]} left`, "Mine some more to collect it!", "info");
@@ -783,6 +864,7 @@ export class Engine {
     this.world.setBlock(tx, ty, tz, id);
     this.cb.onLocalBlock?.(tx, ty, tz, id);
     this.inv[id] = count - 1;
+    if (this.heldExtra === id && count - 1 <= 0) this.heldExtra = null;
     sfx.place();
     this.held.swingNow();
     this.blockBits(tx, ty, tz, id, 7, 2.2);
@@ -963,6 +1045,7 @@ export class Engine {
     this.inv = {};
     this.giveStarterInv();
     this.slot = 0;
+    this.heldExtra = null;
     this.resetPlayer();
     try {
       localStorage.removeItem(SAVE_KEY);
@@ -1038,6 +1121,7 @@ export class Engine {
     }
     if (e.code === "Minus") this.selectSlot(10);
     if (e.code === "KeyE") this.cb.onEKey();
+    if (e.code === "KeyF") this.cb.onSayLook?.();
     if (e.code === "KeyP" || e.code === "Escape") {
       if (e.code === "KeyP") this.cb.onPauseKey();
     }
@@ -1051,13 +1135,13 @@ export class Engine {
     );
   }
 
-  private raycast(maxDist: number): { x: number; y: number; z: number; n: [number, number, number] } | null {
-    if (!this.castRay(maxDist)) return null;
+  private raycast(maxDist: number, mode: RayMode = "place"): { x: number; y: number; z: number; n: [number, number, number] } | null {
+    if (!this.castRay(maxDist, mode)) return null;
     return { x: this.hitX, y: this.hitY, z: this.hitZ, n: [this.hitN[0], this.hitN[1], this.hitN[2]] };
   }
 
   /** Voxel walk along the look direction; fills hitX/Y/Z + hitN. Allocation-free, so it can run every frame. */
-  private castRay(maxDist: number): boolean {
+  private castRay(maxDist: number, mode: RayMode = "place"): boolean {
     const ox = this.pos.x;
     const oy = this.pos.y + 1.62;
     const oz = this.pos.z;
@@ -1082,7 +1166,7 @@ export class Engine {
     let t = 0;
     while (t <= maxDist) {
       const id = this.world.getBlockGen(x, y, z);
-      if (id !== B.AIR && id !== B.WATER && !DECOR.has(id)) {
+      if (rayStopsAt(id, mode)) {
         this.hitX = x;
         this.hitY = y;
         this.hitZ = z;
@@ -1754,6 +1838,37 @@ export class Engine {
   }
 
   // ---------------- discovery scanner ----------------
+  /** Name what the crosshair is on: a creature close to the aim line wins, then the block, then the sky. */
+  private computeLook(): LookLabel | null {
+    const dir = this.lookDir();
+    let best: LookLabel | null = null;
+    let bestDot = 0.9;
+    const tmp = this.lookTmp;
+    const consider = (kind: string, pos: THREE.Vector3, h: number) => {
+      tmp.set(pos.x - this.pos.x, pos.y + h * 0.5 - (this.pos.y + 1.62), pos.z - this.pos.z);
+      const dist = tmp.length();
+      if (dist > 8 || dist < 0.2) return;
+      const dot = tmp.divideScalar(dist).dot(dir);
+      if (dot > bestDot) {
+        const lab = labelForMob(kind);
+        if (lab) {
+          bestDot = dot;
+          best = lab;
+        }
+      }
+    };
+    for (const m of this.mobs) consider(m.kind, m.group.position, m.h);
+    if (this.pet) consider(this.pet.kind, this.pet.group.position, this.pet.h);
+    if (best) return best;
+    if (this.castRay(8, "look")) {
+      const lab = labelForBlock(this.world.getBlockGen(this.hitX, this.hitY, this.hitZ));
+      if (lab) return lab;
+    }
+    const elev = Math.sin(this.dayFrac * Math.PI * 2);
+    return labelForSky(this.pitch, elev, this.raining);
+  }
+  private lookTmp = new THREE.Vector3();
+
   private updateDiscovery(dt: number): void {
     this.anchorScanT -= dt;
     if (this.anchorScanT > 0 || this.todayAnchors.size === 0) return;
@@ -1783,6 +1898,7 @@ export class Engine {
           else if (id === B.GOLD || id === B.GOLDORE) found.add("gold");
           else if (id === B.DIAMOND || id === B.GEM || id === B.CRYSTAL) found.add("diamond");
           else if (id === B.CHEST) found.add("box");
+          else if (id === B.LADDER) found.add("ladder");
           else if (id === B.BED) found.add("bed");
           else if (id === B.PLANK) planks++;
         }
@@ -1799,7 +1915,8 @@ export class Engine {
       else if (m.kind === "trader") found.add("friend");
     }
     const elev = Math.sin(this.dayFrac * Math.PI * 2);
-    if (this.pitch < -0.55) {
+    if (this.pitch > 0.55) {
+      // looking up (positive pitch tilts the camera up)
       found.add("sky");
       found.add("cloud");
       if (elev > 0.25) found.add("sun");
@@ -2158,13 +2275,13 @@ export class Engine {
     // ---- effects ----
     const live = this.playing && !this.dead;
     if (live && !this.paused) {
-      const aimed = this.castRay(6);
+      const aimed = this.castRay(6, "break");
       this.cursor.aim(aimed, this.hitX, this.hitY, this.hitZ, dt);
     } else this.cursor.aim(false, 0, 0, 0, dt);
     // The held block is a mouse-and-keyboard nicety: on touch that corner
     // belongs to the big action buttons, so it would only hide behind them.
     this.held.update(
-      dt, live && !this.isTouch, this.hotbar[this.slot] ?? B.GRASS, this.world.material.map, this.camera.aspect,
+      dt, live && !this.isTouch, this.placingId() ?? B.GRASS, this.world.material.map, this.camera.aspect,
       this.camera.fov, this.bobT, window.innerHeight < 520
     );
     if (!this.paused) {
@@ -2176,7 +2293,15 @@ export class Engine {
 
     // ---- HUD ----
     this.hudT += dt;
-    if (this.hudT > 0.25) {
+    this.lookT -= dt;
+    let lookChanged = false;
+    if (this.lookT <= 0) {
+      this.lookT = 0.12;
+      const lk = this.playing && !this.paused && !this.dead ? this.computeLook() : null;
+      lookChanged = (lk?.name ?? "") !== (this.look?.name ?? "");
+      this.look = lk;
+    }
+    if (this.hudT > 0.25 || lookChanged) {
       this.hudT = 0;
       const hour = Math.floor((6 + this.dayFrac * 24) % 24);
       const phase: HudData["phase"] =
@@ -2206,6 +2331,9 @@ export class Engine {
         x: this.pos.x,
         z: this.pos.z,
         yaw: this.yaw,
+        look: this.look,
+        heldExtra: this.heldExtra,
+        extra: extraPocketIds(this.inv, this.hotbar),
       });
     }
 
@@ -2286,6 +2414,7 @@ export class Engine {
     this.dayFrac = dayFrac;
     this.hearts = 10;
     this.dead = false;
+    this.heldExtra = null;
     this.resetPlayer();
     this.giveStarterInv();
   }
