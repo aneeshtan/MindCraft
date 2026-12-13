@@ -49,9 +49,9 @@ What children do
 Made for families
 • Speech is recognized on the iPad. Audio is not recorded and is not uploaded
 • No ads, no account, and no in-app purchases
-• A parent PIN guards the dashboard, the daily play limit (30 minutes to start), and which server the iPad uses
+• A parent PIN guards the dashboard, Play with a Friend, the daily play limit (30 minutes to start), and which server the iPad uses
 • Friendly Mode starts on, so creatures cannot hurt the player. Night visitors are silly, and a parent can turn them off
-• The adventure works with no network. Play with a Friend is optional: a made-up name such as "Sunny Otter", shared blocks, and no chat
+• The adventure works with no network. Play with a Friend opens only after the parent PIN: a made-up name such as "Sunny Otter", shared blocks, and no chat
 
 Wordcraft plays in landscape on iPad. Turn the device sideways and start the adventure.
 ```
@@ -99,7 +99,7 @@ The Xcode target's category key is `public.app-category.education`. Shoppers see
 | Unrestricted web access | No | No in-app browser and no link that opens Safari. |
 | Messaging and chat | No | No free-text chat. The only typed field a child sees in multiplayer is a 4-letter world code. |
 | Advertising | No | |
-| Parental controls | Yes | Parent PIN, daily play limit, Friendly Mode, night visitors. |
+| Parental controls | Yes | Parent PIN (dashboard, Play with a Friend, daily play limit), Friendly Mode, night visitors. |
 | User-generated content | See the note below | |
 
 User-generated content: other players in a shared world can place and remove blocks. They cannot send a message, a photo, or a custom name (the name is picked from a fixed list of adjectives and animals). If a question means "can strangers post unrestricted content", answer **No**. If it means "can another player's blocks appear", answer **Yes** and point the reviewer at the notes below. Either way this stays inside 4+ and the Kids Category only if the lobby decision in "Before you submit" is acceptable to you.
@@ -115,7 +115,7 @@ That matches the binary:
 - No analytics SDK, no advertising SDK, no tracking domain. `NSPrivacyTracking` is false and `NSPrivacyCollectedDataTypes` is empty.
 - Progress, words, awards, settings, and the parent PIN stay in local storage, mirrored to UserDefaults (`CA92.1`) so iOS can evict website storage without deleting the world.
 - Speech runs only with `requiresOnDeviceRecognition`. If the iPad cannot do that, the app does not upload audio; the child taps letters instead.
-- Play with a Friend, only after a child opens it, relays a made-up name, a color, position, and block edits to the family's server for the live session. The server does not write that to disk and it is not linked to an account. Apple's definition of "collect" is data you keep longer than needed to service the live request. This relay is not stored as a profile.
+- Play with a Friend opens only after a parent enters the PIN. It then relays a made-up name, a color, position, and block edits to the family's server for the live session. The server does not write that to disk and it is not linked to an account. Apple's definition of "collect" is data you keep longer than needed to service the live request. This relay is not stored as a profile.
 
 If the privacy form forces a data type anyway, declare only **Gameplay Content**, not linked to identity, not used for tracking, purpose **App Functionality**. Do not declare Name, Email, User ID, Precise Location, or Audio Data.
 
@@ -138,8 +138,8 @@ Wordcraft is a complete offline game, not a website wrapped in a web view.
 
 - The 3D voxel world, vocabulary (150 words, 40 sentences), crafting, animals, and minigames are bundled inside the app. capacitor.config.ts sets no server URL. The app launches and is playable with networking disabled.
 - Speech recognition is a native plugin (WordcraftSpeechPlugin.swift) using SFSpeechRecognizer with requiresOnDeviceRecognition. WKWebView does not provide the Web Speech API, so this is platform capability the website cannot offer. Please test "say it" on a real iPad; the Simulator has no on-device speech models. If recognition is unavailable the child taps the letters instead.
-- There is no account, no ads, no analytics SDK, and no in-app purchase. A parent PIN (math question, then 4 digits) guards Parent Dashboard, the daily play limit, and Server settings.
-- Play with a Friend is optional. It does not run until that button is tapped. There is no chat. Names are chosen from a fixed list (for example "Sunny Otter"). Server settings, the only place a custom address can be typed, is behind the parent PIN.
+- There is no account, no ads, no analytics SDK, and no in-app purchase. A parent PIN (math question the first time, then 4 digits) guards Parent Dashboard, the daily play limit, Play with a Friend, and Server settings.
+- Play with a Friend does not open, and does not connect, until a parent enters that PIN. There is no chat. Names are chosen from a fixed list (for example "Sunny Otter"). The only place a custom server address can be typed is also behind the parent PIN.
 - Microphone and speech prompts: audio is used only during a "say it" turn, stays on device, and is not recorded.
 
 Kids Category, ages 5 and under. Privacy policy URL is the hosted copy of docs/privacy.html.
@@ -189,19 +189,9 @@ App preview video is optional. Skip it for the first submission.
 - `NSMicrophoneUsageDescription` and `NSSpeechRecognitionUsageDescription` explain, in parent language, that audio stays on the device and is not recorded or sent. Speech recognition now refuses to start unless on-device recognition is available, so those sentences stay true.
 - `.env` is tracked because the web build bakes in `VITE_WC_SERVER`. The file contains that one public hostname and no password, token, or API key. Do not add credentials to it.
 
-### Owner decision — public multiplayer lobby
+### Play with a Friend
 
-Play with a Friend is still on the title screen, with no parent PIN in front of the button itself. A child who taps it connects to the server this build was made for and can join any world that server currently lists. There is no chat and names are made up, but it is still contact with whoever else has a world open, and it is a network connection.
-
-Server settings (typing a different address) is behind the parent PIN. The connected hostname is shown as plain text, not as a link.
-
-Pick one before review, if you want the strictest Ages 5 & Under reading:
-
-1. Leave it, and keep the 4.2 note above (family play, no chat). This is the current build.
-2. Put the whole Play with a Friend button behind the parent PIN.
-3. Hide Play with a Friend in the iOS build and ship the iPad app as single-player only.
-
-This branch does not choose 2 or 3, because that removes a feature families use.
+The title-screen button opens the parent PIN before the lobby mounts, so a child cannot reach the world list or start a connection. Server settings, the custom-address field, stays behind the same PIN. The connected host is still plain text, not a link. There is no chat.
 
 ### Xcode
 
@@ -220,4 +210,4 @@ This branch does not choose 2 or 3, because that removes a feature families use.
 3. Age rating from the table above. App Privacy: Data Not Collected.
 4. Upload the six landscape screenshots. Pricing: Free. Availability: the countries you want.
 5. Paste the 4.2 notes. Export compliance: No. Attach the build from the archive.
-6. Submit for review once the privacy URL loads in a browser and you have decided what to do about the multiplayer lobby.
+6. Submit for review once the privacy URL loads in a browser.

@@ -822,6 +822,7 @@ function RoundBtn({ tone, icon, label, onClick }: { tone: Tone; icon: ReactNode;
 export function TitleScreen(p: TitleProps) {
   const short = useShort();
   const [confirmNew, setConfirmNew] = useState(false);
+  const [askFriends, setAskFriends] = useState(false);
   const [showLook, setShowLook] = useState(false);
   // until the picker has been opened once, its button hops to say "try me"
   const [lookSeen, setLookSeen] = useState(() => {
@@ -917,7 +918,15 @@ export function TitleScreen(p: TitleProps) {
           </button>
           <div className="wc-panel title-tray">
             <RoundBtn tone="pink" icon={<IconBook size={ic} />} label="My Words" onClick={p.onWords} />
-            <RoundBtn tone="blue" icon={<IconFriends size={ic} />} label="Play with a Friend" onClick={p.onMultiplayer} />
+            <RoundBtn
+              tone="blue"
+              icon={<IconFriends size={ic} />}
+              label="Play with a Friend"
+              onClick={() => {
+                sfx.click();
+                setAskFriends(true);
+              }}
+            />
             <RoundBtn tone="mint" icon={<IconGamepad size={ic} />} label="Play & Learn Games" onClick={p.onGames} />
             <RoundBtn tone="sun" icon={<IconTrophy size={ic} />} label="Awards" onClick={p.onAwards} />
             <RoundBtn
@@ -1005,6 +1014,24 @@ export function TitleScreen(p: TitleProps) {
       </div>
 
       {showLook && <ThemeSheet onClose={() => { sfx.click(); setShowLook(false); }} onBeforeSwitch={p.onBeforeThemeSwitch} />}
+
+      {askFriends && (
+        <Veil z={80} veil="calm">
+          <div className="wc-panel wc-dialog max-w-sm anim-pop" role="dialog" aria-label="Grown-ups Only">
+            <div className="wc-dialog-body wc-pin-host" style={{ paddingTop: "1.25rem" }}>
+              <ParentPinGate
+                title="Grown-ups Only"
+                reason="Enter your Parent PIN to play with a friend."
+                onUnlock={() => {
+                  setAskFriends(false);
+                  p.onMultiplayer();
+                }}
+                onCancel={() => setAskFriends(false)}
+              />
+            </div>
+          </div>
+        </Veil>
+      )}
 
       {confirmNew && (
         <Veil z={60}>
@@ -1221,7 +1248,7 @@ export function HelpScreen({ touch, onClose }: { touch: boolean; onClose: () => 
         </Section>
         <Section title="Playing with a Friend" tone="blue" icon={<IconFriends size={20} />}>
           <p>
-            Tap <b className="text-cc-blue-ink">Play with a Friend</b> on the title screen. Whoever goes first taps{" "}
+            A grown-up taps <b className="text-cc-blue-ink">Play with a Friend</b> and enters the Parent PIN. Whoever goes first taps{" "}
             <b className="text-cc-mint-ink">Open My World</b> and reads out the four letters; everyone else taps that
             world in the list. You will see each other's names floating above your heads — tap a name on the left edge
             to walk straight to them. Say a word and your friends get the fireworks too!
@@ -1894,7 +1921,7 @@ export function ParentDashboard({
       </div>
 
       <div className="mt-2.5">
-        <Setting row title="Parent PIN" hint="Guards this dashboard and continuing past the daily limit">
+        <Setting row title="Parent PIN" hint="Guards this dashboard, Play with a Friend, and the daily play limit">
           <button
             className="wc-btn wc-btn-soft min-h-[44px] px-4 text-sm shrink-0"
             onClick={() => {
@@ -1930,8 +1957,8 @@ export function ParentDashboard({
       <p className="mt-3 text-[13px] font-bold text-cc-ink-mid leading-relaxed">
         Privacy: progress, words, and awards stay on this device. The microphone is used only while practicing a word,
         and speech is recognized on this device — nothing is recorded or uploaded. There are no ads, chat, accounts, or
-        purchases. Play with a Friend sends a made-up name and the blocks you build to your family's game server, never
-        a real name.
+        purchases. Play with a Friend is behind the Parent PIN. If a grown-up opens it, a made-up name and the blocks
+        you build go to your family's game server, never a real name.
       </p>
     </Sheet>
   );

@@ -1,6 +1,7 @@
 // The real game in real tabs: solo play, then a parent and a kid together.
 import { suite, sleep, freePort, startServer, stopServer } from "./harness.mjs";
 import { launchChrome, newTab, findChrome } from "./cdp.mjs";
+import { openFriends } from "./gamelib.mjs";
 
 if (!findChrome()) {
   console.log("browser: skipped (no Chrome found — set CHROME=/path/to/chrome)\n");
@@ -48,6 +49,12 @@ try {
   await solo.click("Save & Menu");
   await sleep(1000);
   await solo.click("Play with a Friend");
+  await sleep(500);
+  t.ok("Play with a Friend asks for a grown-up first", /Grown-ups only/i.test(await solo.text()));
+  t.ok("the lobby does not connect before the PIN", solo.sockets.length === 0, solo.sockets.join(","));
+  await solo.click("Back");
+  await sleep(400);
+  await openFriends(solo);
   await solo.waitForText("Connected!", "the lobby to connect", 15000);
   t.ok("the lobby connects on its own, with nothing typed", true);
   t.ok("it opens exactly one connection", solo.sockets.length === 1, solo.sockets.join(","));
@@ -63,7 +70,7 @@ try {
   await dad.evaluate(FORGET);
   await dad.evaluate(NAME("Sunny Otter", "#ffd83d"));
   await dad.reload(3000);
-  await dad.click("Play with a Friend");
+  await openFriends(dad);
   await dad.waitForText("YOU ARE", "the lobby");
   t.ok("the lobby shows the name this device made up", (await dad.text()).includes("Sunny Otter"));
   await dad.waitForText("Connected!", "a connection", 15000);
@@ -90,7 +97,7 @@ try {
   await kid.click("Save & Menu");
   await sleep(1000);
 
-  await kid.click("Play with a Friend");
+  await openFriends(kid);
   await kid.waitForText("Connected!", "the kid to connect", 15000);
   await kid.waitForText(code, "the parent's world in the list");
   t.ok("the parent's world is listed for the kid to tap", true, code);
