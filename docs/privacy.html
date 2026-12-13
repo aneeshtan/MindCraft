@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wordcraft Privacy Policy</title>
+  <meta name="description" content="Privacy policy for the Wordcraft iPad app. Wordcraft does not collect personal data." />
+  <!--
+    Contact address: edit the single mailto link in the Contact section
+    (the address is written twice on that line: the link target and the visible text).
+  -->
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #1a1d27;
+      --muted: #4d5566;
+      --line: #e4e7ee;
+      --bg: #f7f6f2;
+      --card: #ffffff;
+      --gold: #c48a12;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 17px/1.55 Georgia, "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+    }
+    main {
+      max-width: 40rem;
+      margin: 0 auto;
+      padding: 2.5rem 1.25rem 4rem;
+    }
+    header {
+      border-bottom: 3px solid var(--gold);
+      padding-bottom: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    h1 {
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      font-size: 2rem;
+      line-height: 1.15;
+      margin: 0 0 0.35rem;
+      letter-spacing: -0.02em;
+    }
+    h2 {
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      font-size: 1.15rem;
+      margin: 1.75rem 0 0.4rem;
+    }
+    p, li { color: var(--ink); }
+    .meta { color: var(--muted); font-size: 0.95rem; margin: 0; }
+    a { color: #0b4f8a; }
+    ul { padding-left: 1.2rem; }
+    li { margin: 0.35rem 0; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0.9rem 1rem;
+      margin: 1rem 0 0;
+    }
+    footer {
+      margin-top: 2.5rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Wordcraft Privacy Policy</h1>
+      <p class="meta">iPad app for ages 5 and under. Last updated 13 December 2026.</p>
+    </header>
+
+    <p>
+      Wordcraft is a block-building word game for young children. This page explains what the app does
+      with information. The short version: Wordcraft does not collect personal data, does not show ads,
+      and does not include analytics or tracking.
+    </p>
+
+    <div class="card">
+      <p style="margin:0">
+        <strong>No account is required.</strong> Wordcraft does not ask for a child’s name, email,
+        phone number, photo, location, or contacts, and it does not use advertising or tracking SDKs.
+      </p>
+    </div>
+
+    <h2>Information that stays on the device</h2>
+    <p>The following is stored only on the iPad, in the app’s own local storage, and is mirrored into UserDefaults so a saved world is not lost if iOS clears website storage:</p>
+    <ul>
+      <li>The block world the child has built</li>
+      <li>Words practiced, awards, and Parent Dashboard settings</li>
+      <li>A parent PIN, if a grown-up sets one</li>
+      <li>A made-up display name such as “Sunny Otter”, chosen by the app, used only if someone opens Play with a Friend</li>
+    </ul>
+    <p>
+      That information is not sent to a Wordcraft account server. It can be included in the device’s own
+      iCloud or computer backup, which is controlled by the Apple ID signed in on the iPad, not by Wordcraft.
+    </p>
+
+    <h2>Microphone and speech</h2>
+    <p>
+      When a child taps to say a word, Wordcraft uses the microphone and Apple’s on-device speech
+      recognizer (<code>SFSpeechRecognizer</code> with <code>requiresOnDeviceRecognition</code> enabled).
+      Audio is processed on the iPad to check the word. It is not recorded, not stored, and not sent
+      to Wordcraft or to Apple’s servers.
+    </p>
+    <p>
+      If an iPad cannot recognize speech on the device, Wordcraft does not fall back to a server.
+      The child can tap the letters instead, and the microphone is not used.
+    </p>
+    <p>
+      iOS will ask a parent’s permission before the microphone or speech recognition is used for the
+      first time. Saying no does not stop the rest of the game.
+    </p>
+
+    <h2>Play with a Friend</h2>
+    <p>
+      The game is fully playable offline. Play with a Friend is optional. If it is opened, the app
+      connects to the family’s Wordcraft server and sends only what the shared world needs in the moment:
+    </p>
+    <ul>
+      <li>The made-up display name and a color</li>
+      <li>Where that player is standing, and blocks they place or remove</li>
+      <li>A word the child chose to say, so friends in the same world can see a celebration</li>
+    </ul>
+    <p>
+      There is no chat and no free-text message. The made-up name is not the child’s real name.
+      The server keeps a shared world in memory while people are playing and does not build a profile,
+      sell data, or use it for advertising. Changing which server the iPad talks to is behind the parent PIN.
+    </p>
+
+    <h2>What Wordcraft does not do</h2>
+    <ul>
+      <li>No advertising, and no third-party advertising SDK</li>
+      <li>No analytics, crash-reporting, or tracking SDK</li>
+      <li>No sale or sharing of personal information</li>
+      <li>No in-app purchases</li>
+      <li>No links that open a website from inside the child’s game</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>
+      Wordcraft is made for young children and is submitted in the App Store Kids Category for ages 5 and under.
+      Parents can set a PIN, a daily play limit, and whether creatures in the world can bump the player.
+      Those controls stay on the device.
+    </p>
+
+    <h2>Changes</h2>
+    <p>
+      If this policy changes, the updated page will replace this one and the date at the top will change.
+      Wordcraft will not start collecting personal data under a silent change.
+    </p>
+
+    <h2>Contact</h2>
+    <!-- Edit this line to change the contact address. -->
+    <p>Questions about this policy: <a href="mailto:info@hafatalghad.com">info@hafatalghad.com</a></p>
+
+    <footer>
+      Wordcraft. This page is a static document and does not set cookies or load any third-party resources.
+    </footer>
+  </main>
+</body>
+</html>

@@ -35,9 +35,13 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func available(_ call: CAPPluginCall) {
         let rec = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        let onDevice = rec?.supportsOnDeviceRecognition ?? false
+        // Kids Category: never offer a recogniser that would send a child's
+        // voice off the device. Without an on-device model the JS layer falls
+        // back to tapping the letters, which needs no microphone at all.
         call.resolve([
-            "available": rec?.isAvailable ?? false,
-            "onDevice": rec?.supportsOnDeviceRecognition ?? false
+            "available": (rec?.isAvailable ?? false) && onDevice,
+            "onDevice": onDevice
         ])
     }
 
@@ -74,7 +78,7 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
         let target = call.getString("target") ?? ""
 
         let rec = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-        guard let rec = rec, rec.isAvailable else {
+        guard let rec = rec, rec.isAvailable, rec.supportsOnDeviceRecognition else {
             call.reject("unavailable")
             return
         }
@@ -94,9 +98,9 @@ public class WordcraftSpeechPlugin: CAPPlugin, CAPBridgedPlugin {
 
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        if rec.supportsOnDeviceRecognition {
-            req.requiresOnDeviceRecognition = true
-        }
+        // Unconditional. The guard above already refused devices that cannot
+        // do this, so audio from a "say it" turn never leaves the iPad.
+        req.requiresOnDeviceRecognition = true
         if !target.isEmpty {
             // nudge the recogniser toward the word on screen
             req.contextualStrings = target

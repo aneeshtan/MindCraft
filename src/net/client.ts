@@ -166,7 +166,7 @@ export function normalizeServerUrl(input: string): string {
 export function mixedContentWarning(url: string): string | null {
   if (typeof window === "undefined") return null;
   if (window.location.protocol === "https:" && url.startsWith("ws://")) {
-    return "This page is on https, so it can only reach a server address that starts with https/wss. Open the game from the server's own address instead.";
+    return "This page is on https, so it can only reach a secure (https/wss) server. A grown-up can set that in Server settings.";
   }
   return null;
 }
@@ -199,7 +199,7 @@ export class NetClient {
     this.send({ t: "hello", name, color });
   }
 
-  /** Connect to one specific address — what the "Change server" box does. */
+  /** Connect to one specific address — what Server settings does. */
   connect(url: string): void {
     this.connectAuto([normalizeServerUrl(url)]);
   }
@@ -212,7 +212,7 @@ export class NetClient {
     this.wanted = true;
     window.clearTimeout(this.retryTimer);
     if (!this.candidates.length) {
-      this.setStatus("error", "No server address to try. Tap “Change server” and type one.");
+      this.setStatus("error", "No server address to try. A grown-up can add one in Server settings.");
       return;
     }
     this.open();

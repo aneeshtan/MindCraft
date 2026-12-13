@@ -36,7 +36,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Wordcraft listens when your child says a word out loud, so it can cheer them on. Audio is processed on this device and is never recorded, stored or sent anywhere.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Wordcraft checks whether your child said the word correctly. Speech is recognised on this device and is never recorded, stored or sent anywhere.</string>
+	<string>Wordcraft checks whether your child said the word correctly. Speech is recognized on this device and is never recorded, stored, or sent anywhere.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

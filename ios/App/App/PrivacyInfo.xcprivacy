@@ -12,7 +12,11 @@
 	<array>
 		<dict>
 			<!-- @capacitor/preferences mirrors the saved world into UserDefaults
-			     so progress survives a reinstall. Nothing leaves the device. -->
+			     so progress survives a reinstall. That plugin ships no privacy
+			     manifest of its own, so this app-level declaration is the one
+			     Apple's scanner sees. Nothing leaves the device.
+			     File-timestamp, disk-space, system-boot-time, and active-keyboard
+			     APIs are not used by the app or its Capacitor plugins. -->
 			<key>NSPrivacyAccessedAPIType</key>
 			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
 			<key>NSPrivacyAccessedAPITypeReasons</key>

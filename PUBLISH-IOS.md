@@ -85,18 +85,22 @@ Wordcraft qualifies, and is unusually well placed for it because it genuinely
 collects nothing:
 
 - ✅ No third-party analytics or advertising SDKs — there are none in the bundle.
-- ✅ No external links reachable by a child. The Parents dashboard is the only
-  place with settings, and Apple requires a **parental gate** in front of
-  anything that leaves the app. There is currently no outbound link at all,
-  which is the easiest way to comply — keep it that way.
-- ✅ A privacy policy URL is **required** even though nothing is collected. A
-  short page saying so is enough.
+- ✅ No external links reachable by a child. Nothing in the native UI opens
+  Safari or another app. The only free-text network address is **Server
+  settings** inside Play with a Friend, and that box sits behind the parent
+  PIN. Keep new outbound links behind that same gate.
+- ✅ A privacy policy URL is **required** even though no personal data is
+  collected. Host `docs/privacy.html` and paste that URL into App Store
+  Connect. The contact address in that file is `info@hafatalghad.com`.
 
 ### App Privacy questionnaire
 
-Answer **"Data Not Collected"**. That is accurate: the world, learned words,
-awards and settings live in local storage and UserDefaults on the device, speech
-is recognised on-device, and the app makes no network requests.
+Answer **"Data Not Collected"**. The world, learned words, awards and settings
+live in local storage and UserDefaults on the device, and speech recognition
+refuses to run unless it can stay on-device (`requiresOnDeviceRecognition`).
+Play with a Friend, if a child opens it, relays a made-up name and live block
+updates to the family's own server and does not write them to disk. Ready-to-paste
+answers, including that distinction, are in `APP-STORE-CONNECT.md`.
 
 ### Guideline 4.2 (minimum functionality)
 
@@ -124,11 +128,15 @@ at sunset, and the awards screen.
 
 ## Known gaps
 
-- **App icon** is upscaled 2× from `public/icons/icon-512.png`. It is valid
-  (1024×1024, sRGB, no alpha) but a crisp 1024 master exported from the original
-  source would look better on a Retina home screen.
-- **Launch screen** is still Capacitor's default. Worth replacing with the
-  Wordcraft wordmark before release.
+- **App icon** is a native 1024×1024 sRGB PNG with no alpha, the
+  cotton-candy icon drawn by `tools/app-art.mjs`.
+- **Launch screen** is pink (`#f7c9ec`), in `LaunchScreen.storyboard` and
+  `Splash.imageset`. Regenerate the icon and splash images with
+  `node tools/app-art.mjs <outDir>`.
 - The **service worker is disabled** in the native build on purpose — a stale
   cache inside an app bundle would be a liability, and the assets are local
   already.
+- **Play with a Friend** is still on the title screen. There is no chat and
+  names are made up, but a child can join any world that server currently has
+  open. Whether that lobby should stay in the Kids Category build is an owner
+  decision; see `APP-STORE-CONNECT.md`.

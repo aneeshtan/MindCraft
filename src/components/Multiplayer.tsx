@@ -4,6 +4,8 @@ import type { FriendInfo } from "../game/engine";
 import type { NetStatus, RoomCard } from "../net/client";
 import type { Identity } from "../net/names";
 import { IconX, IconPlay, IconRefresh, IconStar, IconNeedle } from "./icons";
+import { ParentPinGate } from "./ParentPin";
+import { Veil } from "./Screens";
 
 /** A little round-headed buddy that stands in for a player, in their body colour. */
 function Blob({ color, size = 18 }: { color: string; size?: number }) {
@@ -48,14 +50,15 @@ interface LobbyProps {
 export function MultiplayerScreen(p: LobbyProps) {
   const [url, setUrl] = useState(p.customServer ? p.serverUrl : "");
   const [code, setCode] = useState("");
-  const [showServer, setShowServer] = useState(p.status === "error" || (!p.serverUrl && !p.usualServer));
+  // The address box can point the app at any server. A five-year-old must not
+  // reach that without a grown-up, so it stays behind the parent PIN. The
+  // usual server still connects on its own when the lobby opens.
+  const [showServer, setShowServer] = useState(false);
+  const [askPin, setAskPin] = useState(false);
   const refreshRef = useRef(p.onRefresh);
   refreshRef.current = p.onRefresh;
 
   useEffect(() => setUrl(p.customServer ? p.serverUrl : ""), [p.serverUrl, p.customServer]);
-  useEffect(() => {
-    if (p.status === "error") setShowServer(true);
-  }, [p.status]);
 
   // Keep the world list warm while the lobby is open, so a world your friend
   // opens a second after you arrived still shows up without any tapping.
@@ -112,8 +115,15 @@ export function MultiplayerScreen(p: LobbyProps) {
               {p.customServer ? " (custom)" : ""}
             </span>
           )}
-          <button className="mp-quiet ml-auto" onClick={() => setShowServer((s) => !s)}>
-            {showServer ? "Hide server" : "Change server"}
+          <button
+            className="mp-quiet ml-auto"
+            onClick={() => {
+              sfx.click();
+              if (showServer) setShowServer(false);
+              else setAskPin(true);
+            }}
+          >
+            {showServer ? "Hide server" : "Server settings"}
           </button>
         </div>
 
@@ -263,6 +273,24 @@ export function MultiplayerScreen(p: LobbyProps) {
           private on this device.
         </p>
       </div>
+
+      {askPin && (
+        <Veil z={75} veil="calm">
+          <div className="wc-panel wc-dialog max-w-sm anim-pop">
+            <div className="wc-dialog-body wc-pin-host" style={{ paddingTop: "1.25rem" }}>
+              <ParentPinGate
+                title="Server settings"
+                reason="Enter your Parent PIN to change which server this device talks to."
+                onUnlock={() => {
+                  setAskPin(false);
+                  setShowServer(true);
+                }}
+                onCancel={() => setAskPin(false)}
+              />
+            </div>
+          </div>
+        </Veil>
+      )}
     </div>
   );
 }
