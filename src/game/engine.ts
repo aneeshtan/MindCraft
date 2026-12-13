@@ -1485,6 +1485,8 @@ export class Engine {
       const below = this.world.getBlockGen(x, sy, z);
       if (kind === "zombie" || below === B.GRASS || below === B.SNOW) {
         this.addMob(kind, x + 0.5, sy + 1.1, z + 0.5);
+        // Dark Blocks zombies climb out of the ground in a puff of green dust
+        if (kind === "zombie" && isDark()) this.spawnPuff(x + 0.5, sy + 1, z + 0.5);
         return;
       }
     }
@@ -1610,6 +1612,15 @@ export class Engine {
     return null;
   }
 
+  /**
+   * Ambient bits drift slowly, so one born right at the lens would sit there
+   * filling the screen as a giant blob. Keep a small bubble around the camera.
+   */
+  private nearCamera(x: number, z: number): boolean {
+    const c = this.camera.position;
+    return Math.hypot(x - c.x, z - c.z) < 3;
+  }
+
   /** Drifting petals, pollen, bubbles and butterflies by day; fireflies at night. */
   private updateAmbient(dt: number, dayT: number, nightT: number): void {
     const fx = this.fx;
@@ -1631,6 +1642,7 @@ export class Engine {
         this.ambT -= 1;
         const x = ax + (Math.random() - 0.5) * 24;
         const z = az + (Math.random() - 0.5) * 24;
+        if (this.nearCamera(x, z)) continue;
         if (Math.random() < nightT) {
           fx.emit(
             x, py + 0.3 + Math.random() * 3.2, z, (Math.random() - 0.5) * 0.5, 0.1, (Math.random() - 0.5) * 0.5,
@@ -1655,6 +1667,7 @@ export class Engine {
       this.ambT -= 1;
       const x = ax + (Math.random() - 0.5) * 24;
       const z = az + (Math.random() - 0.5) * 24;
+      if (this.nearCamera(x, z)) continue;
       if (Math.random() < nightT) {
         // fireflies: warm little lanterns bobbing near the ground
         fx.emit(
